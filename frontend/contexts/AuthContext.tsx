@@ -16,6 +16,8 @@ import {
   endImpersonation as authEndImpersonation,
   removeToken,
   removeStoredUser,
+  isSessionEndedError,
+  renewSessionIfDue,
 } from '@/lib/auth';
 import { clearCart } from '@/lib/cart';
 import { trackLogin, trackSignUp } from '@/lib/analytics';
@@ -71,8 +73,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           // The stored user is who the API said this token was last time, so pages can
           // start on it right away. Waiting for the check below first put a full network
           // round trip in front of every page's own requests. If the token turns out to
-          // be dead, the catch signs the visitor out exactly as before; the API rejects
-          // anything a stale session tried in the meantime.
+          // be dead, the catch signs the visitor out; the API rejects anything a stale
+          // session tried in the meantime.
           setIsLoading(false);
         }
 
@@ -80,7 +82,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         try {
           const currentUser = await getCurrentUser();
           setUser(currentUser);
-        } catch {
+          // Still signed in: top the token back up to its full lifetime (at most daily).
+          void renewSessionIfDue();
+        } catch (error) {
           if (getImpersonation()) {
             // Don't tear down an impersonated session just because this call failed.
             // The handoff page navigates away immediately after storing the token,
@@ -91,12 +95,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               removeStoredUser();
               setUser(null);
             }
-          } else {
-            // Token invalid, clear auth
+          } else if (isSessionEndedError(error)) {
+            // The API itself said the token is no good (expired, or the account is gone).
             authLogout();
             clearAdminCache();
             setUser(null);
+          } else if (!getStoredUser()) {
+            // Couldn't reach the API and there is no stored user to show. Keep the token
+            // for the next load rather than throwing a good sign-in away.
+            setUser(null);
           }
+          // Otherwise the check simply didn't get an answer (offline, flaky signal, API
+          // restarting). That says nothing about the token, so the session stays.
         }
       }
       setIsLoading(false);
@@ -157,10 +167,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         const currentUser = await getCurrentUser();
         setUser(currentUser);
-      } catch {
+      } catch (error) {
         // Same reasoning as initAuth: a failed refresh is not proof the
         // impersonation token is dead, so don't drop the session over it.
         if (getImpersonation() && !isImpersonationExpired()) return;
+        // And outside impersonation, only the API rejecting the token ends the session.
+        if (!getImpersonation() && !isSessionEndedError(error)) return;
         authLogout();
         setUser(null);
       }

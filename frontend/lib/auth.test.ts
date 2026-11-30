@@ -28,6 +28,8 @@ vi.stubGlobal('window', globalThis);
 vi.stubGlobal('localStorage', new MemoryStorage());
 vi.stubGlobal('sessionStorage', new MemoryStorage());
 
+const authModule = await import('./auth');
+const { ApiError } = await import('./api');
 const {
   getToken,
   setToken,
@@ -39,7 +41,7 @@ const {
   isImpersonating,
   isImpersonationExpired,
   getImpersonation,
-} = await import('./auth');
+} = authModule;
 
 const inAnHour = () => new Date(Date.now() + 3600_000).toISOString();
 const anHourAgo = () => new Date(Date.now() - 3600_000).toISOString();
@@ -137,5 +139,74 @@ describe('impersonation session storage', () => {
 
     expect(sessionStorage.getItem('auth_token')).toBe('refreshed-customer-token');
     expect(localStorage.getItem('auth_token')).toBe('admin-token');
+  });
+});
+
+describe('keeping a sign-in alive', () => {
+  const { isSessionEndedError, renewSessionIfDue } = authModule;
+  const DAY = 24 * 60 * 60 * 1000;
+
+  const respondWith = (status: number, body: unknown) =>
+    vi.fn(async () => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }));
+
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+
+  it('only treats the API rejecting the token as the end of a session', () => {
+    expect(isSessionEndedError(new ApiError('Unauthorized', 401))).toBe(true);
+    expect(isSessionEndedError(new ApiError('User not found', 404))).toBe(true);
+    expect(isSessionEndedError(new ApiError("Couldn't reach the server."))).toBe(false);
+    expect(isSessionEndedError(new ApiError('Bad gateway', 502))).toBe(false);
+    expect(isSessionEndedError(new TypeError('Failed to fetch'))).toBe(false);
+  });
+
+  it('does not renew a token issued within the last day', async () => {
+    const fetchMock = respondWith(200, { token: 'new', user: admin });
+    vi.stubGlobal('fetch', fetchMock);
+    setToken('fresh');
+    await renewSessionIfDue();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(getToken()).toBe('fresh');
+  });
+
+  it('swaps in a fresh token once the stored one is over a day old', async () => {
+    const fetchMock = respondWith(200, { token: 'renewed', user: admin });
+    vi.stubGlobal('fetch', fetchMock);
+    setToken('old');
+    localStorage.setItem('auth_token_renewed_at', String(Date.now() - 2 * DAY));
+    await renewSessionIfDue();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(getToken()).toBe('renewed');
+    expect(getStoredUser()?.id).toBe('admin-1');
+  });
+
+  it('renews a token stored before renewal existed', async () => {
+    vi.stubGlobal('fetch', respondWith(200, { token: 'renewed', user: admin }));
+    localStorage.setItem('auth_token', 'legacy');
+    await renewSessionIfDue();
+    expect(getToken()).toBe('renewed');
+  });
+
+  it('keeps the current token when renewal fails', async () => {
+    setToken('old');
+    localStorage.setItem('auth_token_renewed_at', String(Date.now() - 2 * DAY));
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
+    await renewSessionIfDue();
+    expect(getToken()).toBe('old');
+    vi.stubGlobal('fetch', respondWith(404, { error: 'Not found' }));
+    await renewSessionIfDue();
+    expect(getToken()).toBe('old');
+  });
+
+  it('never renews an impersonation session', async () => {
+    const fetchMock = respondWith(200, { token: 'renewed', user: customer });
+    vi.stubGlobal('fetch', fetchMock);
+    localStorage.setItem('auth_token', 'admin-token');
+    startImpersonation('customer-token', customer, inAnHour());
+    await renewSessionIfDue();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(getToken()).toBe('customer-token');
   });
 });

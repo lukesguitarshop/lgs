@@ -1,9 +1,13 @@
 // Auth utility functions for managing user authentication
 
-import api from './api';
+import api, { ApiError } from './api';
 
 const TOKEN_KEY = 'auth_token';
 const USER_KEY = 'auth_user';
+/** When the stored token was last issued or renewed (ms since epoch). */
+const TOKEN_RENEWED_KEY = 'auth_token_renewed_at';
+/** Renew at most this often; the API hands back a token with the full lifetime each time. */
+const RENEW_AFTER_MS = 24 * 60 * 60 * 1000;
 const IMPERSONATION_KEY = 'impersonation';
 
 export interface ImpersonationInfo {
@@ -126,6 +130,7 @@ export function getToken(): string | null {
  */
 export function setToken(token: string): void {
   activeStore()?.setItem(TOKEN_KEY, token);
+  activeStore()?.setItem(TOKEN_RENEWED_KEY, String(Date.now()));
 }
 
 /**
@@ -133,6 +138,45 @@ export function setToken(token: string): void {
  */
 export function removeToken(): void {
   activeStore()?.removeItem(TOKEN_KEY);
+  activeStore()?.removeItem(TOKEN_RENEWED_KEY);
+}
+
+/**
+ * Whether a failed API call means the session itself is over. Only the API saying so
+ * counts: 401 (token expired or rejected) or 404 from /auth/me (the account is gone).
+ * A request that never got an answer (phone waking from sleep, bad signal, the API
+ * restarting during a deploy) or a server error says nothing about the token, and
+ * signing someone out over one is what made sign-ins seem to vanish at random.
+ */
+export function isSessionEndedError(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 401 || error.status === 404);
+}
+
+/**
+ * Swap the stored token for a fresh one if it has not been renewed in the last day.
+ * Each renewal restarts the token's full lifetime, so a sign-in lasts for as long as the
+ * site keeps being visited. Best effort: any failure leaves the current token in place.
+ * Impersonation sessions are short-lived on purpose and are never renewed.
+ */
+export async function renewSessionIfDue(): Promise<void> {
+  if (typeof window === 'undefined' || isImpersonating()) return;
+  const token = getToken();
+  if (!token) return;
+
+  const renewedAt = Number(localStorage.getItem(TOKEN_RENEWED_KEY));
+  if (Number.isFinite(renewedAt) && renewedAt > 0 && Date.now() - renewedAt < RENEW_AFTER_MS) return;
+
+  try {
+    const response = await api.post<LoginResponse>('/auth/refresh', undefined, {
+      headers: getAuthHeaders(),
+    });
+    // The visitor may have signed out, or signed in as someone else, while this was in flight.
+    if (getToken() !== token || isImpersonating()) return;
+    setToken(response.token);
+    setStoredUser(response.user);
+  } catch {
+    // Still signed in on the existing token; the next visit tries again.
+  }
 }
 
 /**

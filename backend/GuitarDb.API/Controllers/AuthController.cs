@@ -166,6 +166,42 @@ public class AuthController : ControllerBase
     }
 
     /// <summary>
+    /// Trade a still-valid token for a fresh one with the full lifetime again. The site
+    /// calls this about once a day while someone is using it, so a sign-in only ends
+    /// after the full lifetime of not visiting at all, rather than a fixed time after the
+    /// password was typed. The user is re-read, so the new token carries current roles.
+    /// </summary>
+    [HttpPost("refresh")]
+    [Authorize]
+    public async Task<IActionResult> RefreshToken()
+    {
+        // An impersonation token is deliberately short-lived; it must never be renewable
+        // into a long-lived session as the customer.
+        if (User.FindFirst("impersonated_by") != null)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = "Impersonation sessions cannot be renewed" });
+        }
+
+        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        if (string.IsNullOrEmpty(userId))
+        {
+            return Unauthorized(new { error = "Invalid token" });
+        }
+
+        var user = await _mongoDbService.GetUserByIdAsync(userId);
+        if (user == null)
+        {
+            return Unauthorized(new { error = "User not found" });
+        }
+
+        return Ok(new AuthResponse
+        {
+            Token = _authService.GenerateJwtToken(user),
+            User = MapToUserDto(user)
+        });
+    }
+
+    /// <summary>
     /// Get current user profile
     /// </summary>
     [HttpGet("me")]
