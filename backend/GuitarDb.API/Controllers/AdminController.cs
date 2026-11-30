@@ -265,10 +265,31 @@ public class AdminController : ControllerBase
     /// <summary>
     /// Get all listings including disabled ones for admin view
     /// </summary>
+    /// <remarks>
+    /// <c>slim=true</c> leaves out each description and all but the first photo, which is
+    /// all a list needs and a small fraction of the data. <c>ids</c> (comma separated)
+    /// returns just those listings in full, for the exports that do need everything.
+    /// </remarks>
     [HttpGet("listings")]
-    public async Task<IActionResult> GetAllListingsForAdmin()
+    public async Task<IActionResult> GetAllListingsForAdmin([FromQuery] bool slim = false, [FromQuery] string? ids = null)
     {
-        var listings = await _mongoDbService.GetAllListingsForAdminAsync();
+        List<MyListing> listings;
+        if (!string.IsNullOrWhiteSpace(ids))
+        {
+            var wanted = ids.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(id => MongoDB.Bson.ObjectId.TryParse(id, out _))
+                .Distinct()
+                .ToList();
+            listings = wanted.Count > 0
+                ? (await _mongoDbService.GetListingsByIdsAsync(wanted)).OrderByDescending(l => l.ScrapedAt).ToList()
+                : new List<MyListing>();
+        }
+        else
+        {
+            listings = slim
+                ? await _mongoDbService.GetAllListingCardsForAdminAsync()
+                : await _mongoDbService.GetAllListingsForAdminAsync();
+        }
 
         // Reservation state so listing rows can show a badge with type + holder at a glance.
         var reservations = await _mongoDbService.GetActiveReservationsByListingIdsAsync(
@@ -711,21 +732,26 @@ public class AdminController : ControllerBase
     [HttpGet("conversation-offers")]
     public async Task<IActionResult> GetConversationOffers([FromQuery] string? status = null)
     {
-        var conversations = await _mongoDbService.GetConversationsWithOffersAsync(status);
+        var conversationsTask = _mongoDbService.GetConversationsWithOffersAsync(status);
+        var adminTask = _mongoDbService.GetAdminUserAsync();
+        await Task.WhenAll(conversationsTask, adminTask);
+        var conversations = conversationsTask.Result;
+        var adminUser = adminTask.Result;
+
+        // Two batched lookups for the whole list, not two per conversation.
+        string? BuyerOf(Conversation c) => c.ParticipantIds.FirstOrDefault(p => p != adminUser?.Id);
+        var buyersTask = _mongoDbService.GetUsersByIdsAsync(conversations.Select(BuyerOf));
+        var listingsTask = _mongoDbService.GetListingCardsByIdsAsync(conversations.Select(c => c.ListingId));
+        await Task.WhenAll(buyersTask, listingsTask);
+        var buyers = buyersTask.Result.ToDictionary(u => u.Id!, u => u);
+        var listingCards = listingsTask.Result;
 
         var result = new List<object>();
-        var adminUser = await _mongoDbService.GetAdminUserAsync();
-
         foreach (var conv in conversations)
         {
-            var buyerId = conv.ParticipantIds.FirstOrDefault(p => p != adminUser?.Id);
-            var buyer = buyerId != null ? await _mongoDbService.GetUserByIdAsync(buyerId) : null;
-
-            MyListing? listing = null;
-            if (conv.ListingId != null)
-            {
-                listing = await _mongoDbService.GetMyListingByIdAsync(conv.ListingId);
-            }
+            var buyerId = BuyerOf(conv);
+            var buyer = buyerId != null ? buyers.GetValueOrDefault(buyerId) : null;
+            var listing = conv.ListingId != null ? listingCards.GetValueOrDefault(conv.ListingId) : null;
 
             result.Add(new
             {
@@ -753,12 +779,43 @@ public class AdminController : ControllerBase
     }
 
     /// <summary>
+    /// The two counts the admin navigation shows: unread messages and offers awaiting an
+    /// answer. Counted in the database so the nav does not have to download both lists.
+    /// </summary>
+    [HttpGet("badges")]
+    public async Task<IActionResult> GetBadges()
+    {
+        var adminId = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        if (string.IsNullOrEmpty(adminId))
+        {
+            return Unauthorized(new { error = "Invalid token" });
+        }
+
+        var messagesTask = _mongoDbService.GetUnreadMessageCountAsync(adminId);
+        var offersTask = _mongoDbService.CountActiveOffersAsync();
+        await Task.WhenAll(messagesTask, offersTask);
+
+        return Ok(new { messages = messagesTask.Result, offers = offersTask.Result });
+    }
+
+    /// <summary>How many orders exist, for the new-order check that runs every 30 seconds.</summary>
+    [HttpGet("orders/count")]
+    public async Task<IActionResult> GetOrderCount()
+    {
+        return Ok(new { count = await _mongoDbService.CountOrdersAsync() });
+    }
+
+    /// <summary>
     /// Get all orders for admin management
     /// </summary>
     [HttpGet("orders")]
     public async Task<IActionResult> GetAllOrdersForAdmin()
     {
         var orders = await _mongoDbService.GetAllOrdersAsync();
+
+        // One batched lookup for every buyer rather than a query per order.
+        var buyers = (await _mongoDbService.GetUsersByIdsAsync(orders.Select(o => o.UserId)))
+            .ToDictionary(u => u.Id!, u => u);
 
         var result = new List<AdminOrderDto>();
         foreach (var order in orders)
@@ -769,7 +826,7 @@ public class AdminController : ControllerBase
             // Look up buyer info
             if (!string.IsNullOrEmpty(order.UserId))
             {
-                var user = await _mongoDbService.GetUserByIdAsync(order.UserId);
+                var user = buyers.GetValueOrDefault(order.UserId);
                 buyerName = user?.FullName ?? "";
                 buyerEmail = user?.Email ?? "";
             }
@@ -1835,13 +1892,15 @@ public class AdminController : ControllerBase
     [HttpGet("users/{id}/orders")]
     public async Task<IActionResult> GetUserOrders(string id)
     {
-        var user = await _mongoDbService.GetUserByIdAsync(id);
-        if (user == null)
+        var userTask = _mongoDbService.GetUserByIdAsync(id);
+        var ordersTask = _mongoDbService.GetOrdersByUserIdAsync(id);
+        await Task.WhenAll(userTask, ordersTask);
+        if (userTask.Result == null)
         {
             return NotFound(new { error = "User not found" });
         }
 
-        var orders = await _mongoDbService.GetOrdersByUserIdAsync(id);
+        var orders = ordersTask.Result;
 
         return Ok(orders.Select(o => new
         {
@@ -1926,13 +1985,15 @@ public class AdminController : ControllerBase
     [HttpGet("users/{id}/activity")]
     public async Task<IActionResult> GetUserActivity(string id)
     {
-        var user = await _mongoDbService.GetUserByIdAsync(id);
-        if (user == null)
+        var userTask = _mongoDbService.GetUserByIdAsync(id);
+        var activityTask = _mongoDbService.GetUserActivityAsync(id, 100);
+        await Task.WhenAll(userTask, activityTask);
+        if (userTask.Result == null)
         {
             return NotFound(new { error = "User not found" });
         }
 
-        var activity = await _mongoDbService.GetUserActivityAsync(id, 100);
+        var activity = activityTask.Result;
 
         return Ok(activity.Select(a => new
         {
@@ -2684,11 +2745,15 @@ public class AdminController : ControllerBase
     {
         try
         {
-            var (totalRevenue, totalExpenses, totalProfit, platformStats, allExpenses) =
-                await _mongoDbService.GetFinanceSummaryAsync();
+            // The summary already reads every transaction, so the monthly breakdown reuses
+            // that list instead of fetching it a second time.
+            var summaryTask = _mongoDbService.GetFinanceSummaryAsync();
+            var snapshotsTask = _mongoDbService.GetMonthlySnapshotsAsync();
+            await Task.WhenAll(summaryTask, snapshotsTask);
+            var (totalRevenue, totalExpenses, totalProfit, platformStats, allExpenses, transactions) = summaryTask.Result;
+            var snapshots = snapshotsTask.Result;
 
             // Monthly breakdown
-            var transactions = await _mongoDbService.GetTransactionsAsync();
             var monthlyData = transactions
                 .Where(t => t.Profit.HasValue)
                 .GroupBy(t => new { t.Date.Year, t.Date.Month })
@@ -2707,8 +2772,6 @@ public class AdminController : ControllerBase
             var expensesByMonth = allExpenses
                 .GroupBy(e => new { e.Date.Year, e.Date.Month })
                 .ToDictionary(g => (g.Key.Year, g.Key.Month), g => g.Sum(e => e.Cost));
-
-            var snapshots = await _mongoDbService.GetMonthlySnapshotsAsync();
 
             return Ok(new
             {

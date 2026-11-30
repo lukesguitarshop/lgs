@@ -90,6 +90,12 @@ public class MongoDbService
                 new CreateIndexModel<MyListing>(scrapedAtIndex, new CreateIndexOptions { Name = "scraped_at_idx" })
             );
 
+            // The storefront and the admin lists both ask for "not sold, newest first".
+            var listingDisabledIndex = Builders<MyListing>.IndexKeys.Ascending(l => l.Disabled).Descending(l => l.ScrapedAt);
+            await _myListingsCollection.Indexes.CreateOneAsync(
+                new CreateIndexModel<MyListing>(listingDisabledIndex, new CreateIndexOptions { Name = "disabled_scraped_at_idx" })
+            );
+
             var reverbLinkIndex = Builders<MyListing>.IndexKeys.Ascending(l => l.ReverbLink);
             await _myListingsCollection.Indexes.CreateOneAsync(
                 new CreateIndexModel<MyListing>(reverbLinkIndex, new CreateIndexOptions { Name = "reverb_link_idx", Unique = true, Sparse = true })
@@ -215,6 +221,12 @@ public class MongoDbService
             var messageRecipientIndex = Builders<Message>.IndexKeys.Ascending(m => m.RecipientId);
             await _messagesCollection.Indexes.CreateOneAsync(
                 new CreateIndexModel<Message>(messageRecipientIndex, new CreateIndexOptions { Name = "recipient_id_idx" })
+            );
+
+            // Unread counts (nav badge, inbox) filter on exactly this pair.
+            var messageUnreadIndex = Builders<Message>.IndexKeys.Ascending(m => m.RecipientId).Ascending(m => m.IsRead);
+            await _messagesCollection.Indexes.CreateOneAsync(
+                new CreateIndexModel<Message>(messageUnreadIndex, new CreateIndexOptions { Name = "recipient_unread_idx" })
             );
 
             var messageCreatedAtIndex = Builders<Message>.IndexKeys.Descending(m => m.CreatedAt);
@@ -466,6 +478,37 @@ public class MongoDbService
     {
         var filter = Builders<MyListing>.Filter.In(l => l.Id, ids);
         return await _myListingsCollection.Find(filter).ToListAsync();
+    }
+
+    // A listing document is mostly its description and a dozen-plus photo URLs. Lists
+    // that only show a title, a price and a thumbnail read this cut-down shape instead:
+    // no description, and only the first photo. Across the whole archive that is the
+    // difference between a few hundred kilobytes and several megabytes off the database.
+    private static readonly ProjectionDefinition<MyListing> ListingCardProjection =
+        Builders<MyListing>.Projection
+            .Exclude(l => l.Description)
+            .Slice(l => l.Images, 1);
+
+    /// <summary>Listings by id in the cut-down card shape (no description, first photo only).</summary>
+    public async Task<Dictionary<string, MyListing>> GetListingCardsByIdsAsync(IEnumerable<string?> ids)
+    {
+        var idList = ids.Where(IsValidObjectId).Select(id => id!).Distinct().ToList();
+        if (idList.Count == 0) return new Dictionary<string, MyListing>();
+
+        var filter = Builders<MyListing>.Filter.In(l => l.Id, idList);
+        var listings = await _myListingsCollection.Find(filter)
+            .Project<MyListing>(ListingCardProjection)
+            .ToListAsync();
+        return listings.ToDictionary(l => l.Id!, l => l);
+    }
+
+    /// <summary>Every listing, sold ones included, in the cut-down card shape.</summary>
+    public async Task<List<MyListing>> GetAllListingCardsForAdminAsync()
+    {
+        return await _myListingsCollection.Find(_ => true)
+            .SortByDescending(l => l.ScrapedAt)
+            .Project<MyListing>(ListingCardProjection)
+            .ToListAsync();
     }
 
     public async Task<List<MyListing>> SearchMyListingsAsync(string query)
@@ -1377,9 +1420,9 @@ public class MongoDbService
         return groups.ToDictionary(g => g.ListingId, g => g.Count);
     }
 
-    public async Task<List<User>> GetUsersByIdsAsync(IEnumerable<string> ids)
+    public async Task<List<User>> GetUsersByIdsAsync(IEnumerable<string?> ids)
     {
-        var idList = ids.Distinct().ToList();
+        var idList = ids.Where(IsValidObjectId).Select(id => id!).Distinct().ToList();
         if (idList.Count == 0) return new List<User>();
         var filter = Builders<User>.Filter.In(u => u.Id, idList);
         return await _usersCollection.Find(filter).ToListAsync();
@@ -1875,6 +1918,16 @@ public class MongoDbService
         );
         return await _messagesCollection.CountDocumentsAsync(filter);
     }
+
+    /// <summary>Conversations whose offer is still waiting on an answer.</summary>
+    public async Task<long> CountActiveOffersAsync()
+    {
+        var filter = Builders<Conversation>.Filter.Eq(c => c.OfferStatus, "active");
+        return await _conversationsCollection.CountDocumentsAsync(filter);
+    }
+
+    public async Task<long> CountOrdersAsync() =>
+        await _ordersCollection.EstimatedDocumentCountAsync();
 
     // PendingCartItem operations
     public async Task<PendingCartItem> CreatePendingCartItemAsync(PendingCartItem item)
@@ -3199,10 +3252,14 @@ public class MongoDbService
     public async Task DeleteTransactionAsync(string id) =>
         await _transactionsCollection.DeleteOneAsync(t => t.Id == id);
 
-    public async Task<(decimal totalRevenue, decimal totalExpenses, decimal totalProfit, List<PlatformStat> platformStats, List<ExtraExpense> expenses)> GetFinanceSummaryAsync()
+    public async Task<(decimal totalRevenue, decimal totalExpenses, decimal totalProfit, List<PlatformStat> platformStats, List<ExtraExpense> expenses, List<Transaction> transactions)> GetFinanceSummaryAsync()
     {
-        var transactions = await _transactionsCollection.Find(_ => true).ToListAsync();
-        var expenses = await _extraExpensesCollection.Find(_ => true).ToListAsync();
+        // Independent reads, so they go out together rather than one after the other.
+        var transactionsTask = _transactionsCollection.Find(_ => true).ToListAsync();
+        var expensesTask = _extraExpensesCollection.Find(_ => true).ToListAsync();
+        await Task.WhenAll(transactionsTask, expensesTask);
+        var transactions = transactionsTask.Result;
+        var expenses = expensesTask.Result;
 
         var totalRevenue = transactions.Where(t => t.Revenue.HasValue).Sum(t => t.Revenue!.Value);
         var totalExpenses = expenses.Sum(e => e.Cost);
@@ -3221,7 +3278,7 @@ public class MongoDbService
             .OrderByDescending(p => p.TotalProfit)
             .ToList();
 
-        return (totalRevenue, totalExpenses, totalProfit, platformStats, expenses);
+        return (totalRevenue, totalExpenses, totalProfit, platformStats, expenses, transactions);
     }
 
     // === Extra Expenses ===

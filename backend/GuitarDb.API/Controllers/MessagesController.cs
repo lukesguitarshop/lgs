@@ -43,31 +43,24 @@ public class MessagesController : ControllerBase
 
         var conversations = await _mongoDbService.GetConversationsByUserAsync(userId);
 
-        // Three queries for the whole inbox rather than three per conversation: this endpoint
-        // is polled by the inbox, the chat page, the admin shell and the notification bell.
-        var otherUserIds = conversations
-            .Select(c => c.ParticipantIds.FirstOrDefault(p => p != userId))
-            .Where(id => id != null).Select(id => id!).Distinct().ToList();
-        var listingIds = conversations
-            .Where(c => c.ListingId != null).Select(c => c.ListingId!).Distinct().ToList();
-
-        var usersTask = _mongoDbService.GetUsersByIdsAsync(otherUserIds);
-        var listingsTask = listingIds.Count > 0
-            ? _mongoDbService.GetListingsByIdsAsync(listingIds)
-            : Task.FromResult(new List<MyListing>());
+        // Three batched lookups for the whole inbox. This used to be three queries per
+        // conversation (the other person, the listing, and up to 100 messages read back
+        // just to count the unread ones), which made a busy inbox take seconds to open.
+        string? OtherParticipant(Conversation c) => c.ParticipantIds.FirstOrDefault(p => p != userId);
+        var usersTask = _mongoDbService.GetUsersByIdsAsync(conversations.Select(OtherParticipant));
+        var listingsTask = _mongoDbService.GetListingCardsByIdsAsync(conversations.Select(c => c.ListingId));
         var unreadTask = _mongoDbService.GetUnreadCountsByConversationAsync(userId);
         await Task.WhenAll(usersTask, listingsTask, unreadTask);
-
-        var users = usersTask.Result.ToDictionary(u => u.Id!);
-        var listings = listingsTask.Result.ToDictionary(l => l.Id!);
+        var users = usersTask.Result.ToDictionary(u => u.Id!, u => u);
+        var listingCards = listingsTask.Result;
         var unreadCounts = unreadTask.Result;
 
         var result = new List<ConversationDto>();
         foreach (var conv in conversations)
         {
-            var otherUserId = conv.ParticipantIds.FirstOrDefault(p => p != userId);
+            var otherUserId = OtherParticipant(conv);
             var otherUser = otherUserId != null ? users.GetValueOrDefault(otherUserId) : null;
-            var listing = conv.ListingId != null ? listings.GetValueOrDefault(conv.ListingId) : null;
+            var listing = conv.ListingId != null ? listingCards.GetValueOrDefault(conv.ListingId) : null;
             var unreadCount = unreadCounts.GetValueOrDefault(conv.Id!);
 
             result.Add(new ConversationDto
@@ -1017,7 +1010,6 @@ public class MessagesController : ControllerBase
     {
         return User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
     }
-
 }
 
 public class SendMessageRequest

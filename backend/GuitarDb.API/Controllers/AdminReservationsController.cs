@@ -44,25 +44,35 @@ public class AdminReservationsController : ControllerBase
         [FromQuery] bool activeOnly = true)
     {
         var reservations = await _mongoDbService.GetReservationsForAdminAsync(status, type, activeOnly);
-        var result = new List<object>();
 
-        foreach (var r in reservations)
-        {
-            result.Add(await BuildAdminDtoAsync(r));
-        }
+        // Two batched lookups for the whole list rather than two per reservation.
+        var listingsTask = _mongoDbService.GetListingCardsByIdsAsync(reservations.Select(r => r.ListingId));
+        var usersTask = _mongoDbService.GetUsersByIdsAsync(
+            reservations.Where(r => !r.IsUnassigned).Select(r => r.UserId));
+        await Task.WhenAll(listingsTask, usersTask);
+        var listings = listingsTask.Result;
+        var users = usersTask.Result.ToDictionary(u => u.Id!, u => u);
 
-        return Ok(result);
+        return Ok(reservations.Select(r => BuildAdminDto(
+            r,
+            listings.GetValueOrDefault(r.ListingId),
+            r.IsUnassigned ? null : users.GetValueOrDefault(r.UserId!))).ToList());
     }
 
     /// <summary>Dashboard counters: active holds, total deposits held, expiring in 48h.</summary>
     [HttpGet("summary")]
     public async Task<IActionResult> GetSummary()
     {
-        var active = await _mongoDbService.GetReservationsForAdminAsync(activeOnly: true);
-        var expiringSoon = await _mongoDbService.GetReservationsExpiringWithinAsync(
+        var activeTask = _mongoDbService.GetReservationsForAdminAsync(activeOnly: true);
+        var expiringSoonTask = _mongoDbService.GetReservationsExpiringWithinAsync(
             TimeSpan.FromHours(48), onlyUnnotified: false);
-        var depositsHeld = await _mongoDbService.GetTotalDepositsHeldAsync();
-        var needsReview = await _mongoDbService.GetReservationsNeedingReviewAsync();
+        var depositsHeldTask = _mongoDbService.GetTotalDepositsHeldAsync();
+        var needsReviewTask = _mongoDbService.GetReservationsNeedingReviewAsync();
+        await Task.WhenAll(activeTask, expiringSoonTask, depositsHeldTask, needsReviewTask);
+        var active = activeTask.Result;
+        var expiringSoon = expiringSoonTask.Result;
+        var depositsHeld = depositsHeldTask.Result;
+        var needsReview = needsReviewTask.Result;
 
         return Ok(new
         {
@@ -529,9 +539,17 @@ public class AdminReservationsController : ControllerBase
     /// </summary>
     private async Task<object> BuildAdminDtoAsync(Reservation r)
     {
-        var listing = await _mongoDbService.GetMyListingByIdAsync(r.ListingId);
-        var user = r.IsUnassigned ? null : await _mongoDbService.GetUserByIdAsync(r.UserId!);
+        var listingTask = _mongoDbService.GetMyListingByIdAsync(r.ListingId);
+        var userTask = r.IsUnassigned
+            ? Task.FromResult<Models.User?>(null)
+            : _mongoDbService.GetUserByIdAsync(r.UserId!);
+        await Task.WhenAll(listingTask, userTask);
 
+        return BuildAdminDto(r, listingTask.Result, userTask.Result);
+    }
+
+    private static object BuildAdminDto(Reservation r, MyListing? listing, Models.User? user)
+    {
         return new
         {
             id = r.Id,
