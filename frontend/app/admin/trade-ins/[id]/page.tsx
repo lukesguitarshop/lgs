@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState, use } from 'react';
+import { useCachedState } from '@/lib/admin-cache';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -24,8 +25,8 @@ export default function AdminTradeInDetail({ params }: { params: Promise<{ id: s
   const router = useRouter();
   const { isAdmin } = useAuth();
   const { showToast } = useToast();
-  const [data, setData] = useState<AdminTradeInDetail | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData, hadData] = useCachedState<AdminTradeInDetail | null>(`admin:trade-in:${id}`, null);
+  const [loading, setLoading] = useState(!hadData);
   const [busy, setBusy] = useState(false);
   const [cashOffer, setCashOffer] = useState('');
   const [creditOffer, setCreditOffer] = useState('');

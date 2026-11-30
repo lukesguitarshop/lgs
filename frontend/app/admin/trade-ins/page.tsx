@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { readAdminCache, useCachedState } from '@/lib/admin-cache';
 import Link from 'next/link';
 import Image from 'next/image';
 import { Loader2, ArrowRight, Pencil, Trash2 } from 'lucide-react';
@@ -49,9 +50,11 @@ function waitingDays(it: AdminTradeInListItem) {
 export default function AdminTradeInsListPage() {
   const { isAdmin } = useAuth();
   const { showToast } = useToast();
-  const [items, setItems] = useState<AdminTradeInListItem[]>([]);
-  const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState<TradeInStatus | 'all'>('all');
+  // Kept per filter across visits, so the list is on screen at once and refreshes underneath.
+  const cacheKey = `admin:trade-ins:${status}`;
+  const [items, setItems, hadItems] = useCachedState<AdminTradeInListItem[]>(cacheKey, []);
+  const [loading, setLoading] = useState(!hadItems);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   // Edit modal state
@@ -64,7 +67,8 @@ export default function AdminTradeInsListPage() {
   const [editSaving, setEditSaving] = useState(false);
 
   const reload = async () => {
-    setLoading(true);
+    // Spinner only when this filter has nothing to show yet.
+    setLoading(!readAdminCache(cacheKey));
     try {
       const data = await getAdminTradeIns(status === 'all' ? undefined : status);
       setItems(data);

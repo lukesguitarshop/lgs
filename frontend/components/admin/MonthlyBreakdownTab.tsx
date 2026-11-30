@@ -1,6 +1,7 @@
 'use client';
 import { useState, useEffect, useMemo } from 'react';
 import { api } from '@/lib/api';
+import { useCachedState } from '@/lib/admin-cache';
 import { FinanceSummary } from '@/lib/types/finance-summary';
 import { buildMonthlyProfit } from '@/lib/monthly-profit';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -29,8 +30,9 @@ function formatCurrency(value: number): string {
 }
 
 export default function MonthlyBreakdownTab() {
-  const [summary, setSummary] = useState<FinanceSummary | null>(null);
-  const [loading, setLoading] = useState(true);
+  // Shared with the Dashboard tab and kept across visits.
+  const [summary, setSummary, hadSummary] = useCachedState<FinanceSummary | null>('finance:summary', null);
+  const [loading, setLoading] = useState(!hadSummary);
   const [viewMode, setViewMode] = useState<'monthly' | 'cumulative'>('monthly');
   const [selectedYear, setSelectedYear] = useState<number | null>(null);
 
@@ -40,7 +42,7 @@ export default function MonthlyBreakdownTab() {
       .then(setSummary)
       .catch(console.error)
       .finally(() => setLoading(false));
-  }, []);
+  }, [setSummary]);
 
   const now = new Date();
   const currentMonth = now.getMonth() + 1;

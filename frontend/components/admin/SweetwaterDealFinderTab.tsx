@@ -21,7 +21,8 @@ type View = 'deals' | 'priced' | 'no-price-guide';
 export function SweetwaterDealFinderTab() {
   const [deals, setDeals] = useState<SweetwaterPotentialBuy[]>([]);
   const [stats, setStats] = useState<SweetwaterPotentialBuyStats | null>(null);
-  const [loading, setLoading] = useState(false);
+  // Starts true: the first fetch begins on mount, so this avoids one frame of "no deals".
+  const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<string>('deals');
   const [sortBy, setSortBy] = useState<string>('listed-newest');
   const [searchInput, setSearchInput] = useState('');

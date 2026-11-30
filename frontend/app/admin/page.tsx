@@ -4,7 +4,9 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
+import dynamic from 'next/dynamic';
 import { api } from '@/lib/api';
+import { useCachedState } from '@/lib/admin-cache';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -18,24 +20,53 @@ import { ResponsiveTable, type ResponsiveColumn } from '@/components/ui/responsi
 import { CopyButton } from '@/components/ui/copy-button';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
 import { ArrowLeft, Loader2, Play, CheckCircle, XCircle, ShieldX, ToggleLeft, ToggleRight, Pencil, Check, X, Tag, Filter, MessageSquare, Send, Circle, ExternalLink, Receipt, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Search, Copy, Trash2, Download, FileSpreadsheet, Bookmark, ClipboardList, DollarSign, Zap, Plus } from 'lucide-react';
-import JSZip from 'jszip';
-import * as XLSX from 'xlsx';
-import { UsersTab } from '@/components/admin/UsersTab';
-import { AnalyticsTab } from '@/components/admin/AnalyticsTab';
-import { NewMessageModal } from '@/components/admin/NewMessageModal';
-import { SweetwaterExportModal } from '@/components/admin/SweetwaterExportModal';
-import { EbayExportModal } from '@/components/admin/EbayExportModal';
 import { htmlToPlainText, getFullQualityUrl } from '@/lib/html-text';
 import { appLink } from '@/lib/app-links';
 import { buyerDisplayName, isHandedOver, isInPersonOrder, paymentLabel } from '@/lib/orders';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/components/ui/toast';
 import { setAdminTab, useAdminTab } from '@/lib/admin-nav';
-import { ReservationDialog } from '@/components/admin/ReservationDialog';
-import { NewListingDialog } from '@/components/admin/NewListingDialog';
-import { buildBulkUploadCsv } from '@/lib/sweetwater/bulk-upload';
-import { deriveRow } from '@/lib/sweetwater/derive';
-import { LISTING_DEFAULTS, buildListingCsv, deriveListingRow } from '@/lib/ebay/listing';
+
+// Nothing below is needed to draw the page: each is a tab or a dialog that most visits
+// never open, and the export ones pull in the spreadsheet, zip and marketplace-vocabulary
+// code. Loading them on first use keeps all of that out of what the page has to download
+// and parse before it can show the listings.
+const TabSpinner = () => (
+  <div className="flex justify-center py-8">
+    <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
+  </div>
+);
+const UsersTab = dynamic(() => import('@/components/admin/UsersTab').then(m => m.UsersTab), {
+  ssr: false,
+  loading: TabSpinner,
+});
+const NewMessageModal = dynamic(
+  () => import('@/components/admin/NewMessageModal').then(m => m.NewMessageModal),
+  { ssr: false },
+);
+const SweetwaterExportModal = dynamic(
+  () => import('@/components/admin/SweetwaterExportModal').then(m => m.SweetwaterExportModal),
+  { ssr: false },
+);
+const EbayExportModal = dynamic(
+  () => import('@/components/admin/EbayExportModal').then(m => m.EbayExportModal),
+  { ssr: false },
+);
+const ReservationDialog = dynamic(
+  () => import('@/components/admin/ReservationDialog').then(m => m.ReservationDialog),
+  { ssr: false },
+);
+const NewListingDialog = dynamic(
+  () => import('@/components/admin/NewListingDialog').then(m => m.NewListingDialog),
+  { ssr: false },
+);
+const AnalyticsTab = dynamic(() => import('@/components/admin/AnalyticsTab').then(m => m.AnalyticsTab), {
+  ssr: false,
+  loading: TabSpinner,
+});
+
+// Kestrel caps the request line at 8KB; a 24-character id plus a comma keeps this well under.
+const FULL_LISTING_BATCH = 100;
 
 interface ScraperResponse {
   success: boolean;
@@ -194,8 +225,11 @@ export default function AdminPage() {
   >(null);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<ScraperResponse | null>(null);
-  const [listings, setListings] = useState<AdminListing[]>([]);
-  const [loadingListings, setLoadingListings] = useState(false);
+  // The four lists are kept across visits (see admin-cache), so coming back to this page
+  // shows them at once and refreshes underneath. A list with nothing cached starts in
+  // the loading state, so it opens on a spinner rather than a flash of "nothing here".
+  const [listings, setListings, hadListings] = useCachedState<AdminListing[]>('admin:listings', []);
+  const [loadingListings, setLoadingListings] = useState(!hadListings);
   const [openingFinancesId, setOpeningFinancesId] = useState<string | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [reservingListing, setReservingListing] = useState<
@@ -204,13 +238,13 @@ export default function AdminPage() {
   const [editingPriceId, setEditingPriceId] = useState<string | null>(null);
   const [editPriceValue, setEditPriceValue] = useState<string>('');
   const [savingPriceId, setSavingPriceId] = useState<string | null>(null);
-  const [conversationOffers, setConversationOffers] = useState<ConversationOffer[]>([]);
-  const [loadingOffers, setLoadingOffers] = useState(false);
+  const [conversationOffers, setConversationOffers, hadOffers] = useCachedState<ConversationOffer[]>('admin:offers', []);
+  const [loadingOffers, setLoadingOffers] = useState(!hadOffers);
   const [offerStatusFilter, setOfferStatusFilter] = useState<string>('all');
-  const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [loadingConversations, setLoadingConversations] = useState(false);
-  const [orders, setOrders] = useState<AdminOrder[]>([]);
-  const [loadingOrders, setLoadingOrders] = useState(false);
+  const [conversations, setConversations, hadConversations] = useCachedState<Conversation[]>('admin:conversations', []);
+  const [loadingConversations, setLoadingConversations] = useState(!hadConversations);
+  const [orders, setOrders, hadOrders] = useCachedState<AdminOrder[]>('admin:orders', []);
+  const [loadingOrders, setLoadingOrders] = useState(!hadOrders);
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
   const [expandedOrderItems, setExpandedOrderItems] = useState<string | null>(null);
   const [editingTrackingId, setEditingTrackingId] = useState<string | null>(null);
@@ -225,8 +259,16 @@ export default function AdminPage() {
   // Shared with the desktop sidebar, which switches these tabs from any admin page.
   const activeTab = useAdminTab('operations');
   const [showNewMessageModal, setShowNewMessageModal] = useState(false);
+  // Dialogs are mounted from the first time they are opened (and stay mounted, so they
+  // still animate shut), which is what lets their code load on demand.
+  const [newMessageModalUsed, setNewMessageModalUsed] = useState(false);
+  if (showNewMessageModal && !newMessageModalUsed) setNewMessageModalUsed(true);
+  const [reservationDialogUsed, setReservationDialogUsed] = useState(false);
+  if (reservingListing && !reservationDialogUsed) setReservationDialogUsed(true);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [newListingOpen, setNewListingOpen] = useState(false);
+  const [newListingDialogUsed, setNewListingDialogUsed] = useState(false);
+  if (newListingOpen && !newListingDialogUsed) setNewListingDialogUsed(true);
   const [showDisabledListings, setShowDisabledListings] = useState(false);
   // Featured-guitar picker: search text, and the id currently being written.
   const [featuredSearch, setFeaturedSearch] = useState('');
@@ -242,6 +284,9 @@ export default function AdminPage() {
   const [exportingAll, setExportingAll] = useState(false);
   const [swExportOpen, setSwExportOpen] = useState(false);
   const [ebayExportOpen, setEbayExportOpen] = useState(false);
+  // The selected listings in full, fetched when an export dialog is opened.
+  const [exportListings, setExportListings] = useState<AdminListing[] | null>(null);
+  const [openingExport, setOpeningExport] = useState<'sw' | 'ebay' | null>(null);
   const [initPricesLoading, setInitPricesLoading] = useState(false);
   const lastKnownOrderCountRef = useRef<number | null>(null);
   const initialLoadDoneRef = useRef(false);
@@ -251,7 +296,10 @@ export default function AdminPage() {
   const fetchListings = async () => {
     setLoadingListings(true);
     try {
-      const data = await api.authGet<AdminListing[]>('/admin/listings');
+      // slim: no descriptions, first photo only. The table shows a title, a price and
+      // a thumbnail; the full records for the whole archive are megabytes and took the
+      // database many seconds to hand over. Exports fetch what they need in full below.
+      const data = await api.authGet<AdminListing[]>('/admin/listings?slim=true');
       setListings(data);
     } catch (err) {
       console.error('Failed to fetch listings:', err);
@@ -954,52 +1002,95 @@ export default function AdminPage() {
     }
   };
 
-  const handleBulkFbExport = () => {
-    const selected = listings.filter(l => selectedListingIds.has(l.id));
-    if (selected.length === 0) return;
-    setBulkExporting(true);
+  /**
+   * The selected listings with their descriptions and every photo. The list on screen
+   * is the slim version, so anything that exports asks for the full records first, in
+   * the order they appear in the table.
+   */
+  const loadFullSelected = async (): Promise<AdminListing[]> => {
+    const ids = listings.filter(l => selectedListingIds.has(l.id)).map(l => l.id);
+    if (ids.length === 0) return [];
+    const batches: string[][] = [];
+    for (let i = 0; i < ids.length; i += FULL_LISTING_BATCH) {
+      batches.push(ids.slice(i, i + FULL_LISTING_BATCH));
+    }
+    const pages = await Promise.all(
+      batches.map(batch => api.authGet<AdminListing[]>(`/admin/listings?ids=${batch.join(',')}`)),
+    );
+    const byId = new Map(pages.flat().map(l => [l.id, l]));
+    return ids.map(id => byId.get(id)).filter((l): l is AdminListing => !!l);
+  };
 
+  const openExportModal = async (which: 'sw' | 'ebay') => {
+    setOpeningExport(which);
     try {
-      const boilerplate = "Located in Columbus, Ohio. Will ship via UPS. Local pickup is even better. I'll take all forms of payment - cash, zelle, venmo, credit card, cash app, etc. Hearing out offers for local trades as well. Guitar is also listed on our site lukesguitarshop.com . Let me know if you have any questions. Thanks for looking!";
+      const full = await loadFullSelected();
+      if (full.length === 0) return;
+      setExportListings(full);
+      if (which === 'sw') setSwExportOpen(true);
+      else setEbayExportOpen(true);
+    } catch (err) {
+      console.error('Failed to load listings for export:', err);
+      showToast('Could not load the selected listings', 'error');
+    } finally {
+      setOpeningExport(null);
+    }
+  };
 
-      const wb = XLSX.utils.book_new();
-      const templateData: (string | number)[][] = [
-        ['Facebook Marketplace Bulk Upload Template'],
-        ['You can create up to 50 listings at once. When you are finished, be sure to save or export this as an XLS/XLSX file.'],
-        ['REQUIRED | Plain text (up to 150 characters', 'REQUIRED | A whole number in $', 'REQUIRED | Supported values: "New"; "Used - Like New"; "Used - Good"; "Used - Fair"', 'OPTIONAL | Plain text (up to 5000 characters)', 'OPTIONAL | Type of listing'],
-        ['TITLE', 'PRICE', 'CONDITION', 'DESCRIPTION', 'CATEGORY'],
-      ];
-
-      for (const listing of selected) {
-        const description = htmlToPlainText(listing.description || '') + '\n\n\n' + boilerplate;
-        templateData.push([
-          (listing.listing_title || '').slice(0, 150),
-          Math.round(listing.price),
-          'Used - Like New',
-          description,
-          'Musical Instruments//Guitars & Basses//Electric Guitars',
-        ]);
-      }
-
-      const ws = XLSX.utils.aoa_to_sheet(templateData);
-      ws['!cols'] = [{ wch: 50 }, { wch: 10 }, { wch: 20 }, { wch: 80 }, { wch: 50 }];
-      XLSX.utils.book_append_sheet(wb, ws, 'Bulk Upload Template');
-
-      const vsWs = XLSX.utils.aoa_to_sheet([[]]);
-      XLSX.utils.book_append_sheet(wb, vsWs, 'VALIDATION');
-
-      XLSX.writeFile(wb, `fb_bulk_upload_${selected.length}_listings.xlsx`);
+  const handleBulkFbExport = async () => {
+    setBulkExporting(true);
+    try {
+      await exportFbWorkbook(await loadFullSelected());
+    } catch (err) {
+      console.error('FB export failed:', err);
+      showToast('FB export failed', 'error');
     } finally {
       setBulkExporting(false);
     }
   };
 
-  const handleBulkPhotoDownload = async () => {
-    const selected = listings.filter(l => selectedListingIds.has(l.id));
+  const exportFbWorkbook = async (selected: AdminListing[]) => {
     if (selected.length === 0) return;
+    const XLSX = await import('xlsx');
+
+    const boilerplate = "Located in Columbus, Ohio. Will ship via UPS. Local pickup is even better. I'll take all forms of payment - cash, zelle, venmo, credit card, cash app, etc. Hearing out offers for local trades as well. Guitar is also listed on our site lukesguitarshop.com . Let me know if you have any questions. Thanks for looking!";
+
+    const wb = XLSX.utils.book_new();
+    const templateData: (string | number)[][] = [
+      ['Facebook Marketplace Bulk Upload Template'],
+      ['You can create up to 50 listings at once. When you are finished, be sure to save or export this as an XLS/XLSX file.'],
+      ['REQUIRED | Plain text (up to 150 characters', 'REQUIRED | A whole number in $', 'REQUIRED | Supported values: "New"; "Used - Like New"; "Used - Good"; "Used - Fair"', 'OPTIONAL | Plain text (up to 5000 characters)', 'OPTIONAL | Type of listing'],
+      ['TITLE', 'PRICE', 'CONDITION', 'DESCRIPTION', 'CATEGORY'],
+    ];
+
+    for (const listing of selected) {
+      const description = htmlToPlainText(listing.description || '') + '\n\n\n' + boilerplate;
+      templateData.push([
+        (listing.listing_title || '').slice(0, 150),
+        Math.round(listing.price),
+        'Used - Like New',
+        description,
+        'Musical Instruments//Guitars & Basses//Electric Guitars',
+      ]);
+    }
+
+    const ws = XLSX.utils.aoa_to_sheet(templateData);
+    ws['!cols'] = [{ wch: 50 }, { wch: 10 }, { wch: 20 }, { wch: 80 }, { wch: 50 }];
+    XLSX.utils.book_append_sheet(wb, ws, 'Bulk Upload Template');
+
+    const vsWs = XLSX.utils.aoa_to_sheet([[]]);
+    XLSX.utils.book_append_sheet(wb, vsWs, 'VALIDATION');
+
+    XLSX.writeFile(wb, `fb_bulk_upload_${selected.length}_listings.xlsx`);
+  };
+
+  const handleBulkPhotoDownload = async (preloaded?: AdminListing[]) => {
     setBulkDownloading(true);
 
     try {
+      const selected = preloaded ?? (await loadFullSelected());
+      if (selected.length === 0) return;
+      const { default: JSZip } = await import('jszip');
       const zip = new JSZip();
 
       for (const listing of selected) {
@@ -1060,14 +1151,21 @@ export default function AdminPage() {
   // defaults their review modals start from (no review step), then the photos.
   // The single buttons stay for when something needs adjusting first.
   const handleExportAll = async () => {
-    const selected = listings.filter(l => selectedListingIds.has(l.id));
-    if (selected.length === 0) return;
+    if (!listings.some(l => selectedListingIds.has(l.id))) return;
     // Open the upload pages first, while still inside the click -- browsers
     // block window.open once an await has run.
     for (const url of BULK_UPLOAD_PAGES) window.open(url, '_blank', 'noopener');
     setExportingAll(true);
     try {
-      handleBulkFbExport();
+      const [selected, { buildBulkUploadCsv }, { deriveRow }, { LISTING_DEFAULTS, buildListingCsv, deriveListingRow }] =
+        await Promise.all([
+          loadFullSelected(),
+          import('@/lib/sweetwater/bulk-upload'),
+          import('@/lib/sweetwater/derive'),
+          import('@/lib/ebay/listing'),
+        ]);
+      if (selected.length === 0) return;
+      await exportFbWorkbook(selected);
       downloadCsv(
         buildBulkUploadCsv(selected.map(deriveRow)),
         `sweetwater_bulk_upload_${selected.length}_listings.csv`,
@@ -1079,7 +1177,7 @@ export default function AdminPage() {
         }),
         `ebay_${LISTING_DEFAULTS.action.toLowerCase()}_listings_${selected.length}.csv`,
       );
-      await handleBulkPhotoDownload();
+      await handleBulkPhotoDownload(selected);
     } catch (err) {
       console.error('Export all failed:', err);
       showToast('Export all failed partway -- check your downloads', 'error');
@@ -1133,8 +1231,9 @@ export default function AdminPage() {
     if (!isAdmin) return;
 
     try {
-      const data = await api.authGet<AdminOrder[]>('/admin/orders');
-      const newOrderCount = data.length;
+      // Runs every 30 seconds, so it asks only how many orders there are and fetches
+      // the list itself when that number has gone up.
+      const { count: newOrderCount } = await api.authGet<{ count: number }>('/admin/orders/count');
 
       // Only show toast if this isn't the initial load and there are new orders
       if (initialLoadDoneRef.current && lastKnownOrderCountRef.current !== null) {
@@ -1144,8 +1243,7 @@ export default function AdminPage() {
             ? 'New order received!'
             : `${newOrdersAdded} new orders received!`;
           showToast(message, 'success', 8000);
-          // Update the orders state with the new data
-          setOrders(data);
+          setOrders(await api.authGet<AdminOrder[]>('/admin/orders'));
         }
       } else {
         initialLoadDoneRef.current = true;
@@ -1155,7 +1253,7 @@ export default function AdminPage() {
     } catch (err) {
       console.error('Failed to check for new orders:', err);
     }
-  }, [isAdmin, showToast]);
+  }, [isAdmin, showToast, setOrders]);
 
   // Set initial order count when orders are first loaded
   useEffect(() => {
@@ -1637,7 +1735,7 @@ export default function AdminPage() {
                       <Button
                         variant="outline"
                         className="text-sm h-8"
-                        onClick={handleBulkPhotoDownload}
+                        onClick={() => handleBulkPhotoDownload()}
                         disabled={bulkDownloading}
                       >
                         {bulkDownloading ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Download className="h-3.5 w-3.5 mr-1.5" />}
@@ -1655,17 +1753,19 @@ export default function AdminPage() {
                       <Button
                         variant="outline"
                         className="text-sm h-8"
-                        onClick={() => setSwExportOpen(true)}
+                        onClick={() => openExportModal('sw')}
+                        disabled={openingExport !== null}
                       >
-                        <FileSpreadsheet className="h-3.5 w-3.5 mr-1.5" />
+                        {openingExport === 'sw' ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <FileSpreadsheet className="h-3.5 w-3.5 mr-1.5" />}
                         SW Export
                       </Button>
                       <Button
                         variant="outline"
                         className="text-sm h-8"
-                        onClick={() => setEbayExportOpen(true)}
+                        onClick={() => openExportModal('ebay')}
+                        disabled={openingExport !== null}
                       >
-                        <FileSpreadsheet className="h-3.5 w-3.5 mr-1.5" />
+                        {openingExport === 'ebay' ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <FileSpreadsheet className="h-3.5 w-3.5 mr-1.5" />}
                         eBay Export
                       </Button>
                       <button
@@ -2117,11 +2217,13 @@ export default function AdminPage() {
           </div>
 
           {/* New Message Modal */}
-          <NewMessageModal
-            isOpen={showNewMessageModal}
-            onClose={() => setShowNewMessageModal(false)}
-            onConversationCreated={fetchConversations}
-          />
+          {newMessageModalUsed && (
+            <NewMessageModal
+              isOpen={showNewMessageModal}
+              onClose={() => setShowNewMessageModal(false)}
+              onConversationCreated={fetchConversations}
+            />
+          )}
         </TabsContent>
 
         {/* Offers Tab */}
@@ -2409,45 +2511,54 @@ export default function AdminPage() {
         </DialogContent>
       </Dialog>
 
-      <SweetwaterExportModal
-        open={swExportOpen}
-        onOpenChange={setSwExportOpen}
-        listings={listings.filter(l => selectedListingIds.has(l.id))}
-      />
+      {/* Mounted from first use on, so their code is only fetched when one is opened. */}
+      {exportListings && (
+        <>
+          <SweetwaterExportModal
+            open={swExportOpen}
+            onOpenChange={setSwExportOpen}
+            listings={exportListings}
+          />
 
-      <EbayExportModal
-        open={ebayExportOpen}
-        onOpenChange={setEbayExportOpen}
-        listings={listings.filter(l => selectedListingIds.has(l.id))}
-      />
+          <EbayExportModal
+            open={ebayExportOpen}
+            onOpenChange={setEbayExportOpen}
+            listings={exportListings}
+          />
+        </>
+      )}
 
-      <ReservationDialog
-        isOpen={!!reservingListing}
-        onClose={() => setReservingListing(null)}
-        onSaved={handleReservationCreated}
-        listing={reservingListing}
-      />
+      {reservationDialogUsed && (
+        <ReservationDialog
+          isOpen={!!reservingListing}
+          onClose={() => setReservingListing(null)}
+          onSaved={handleReservationCreated}
+          listing={reservingListing}
+        />
+      )}
 
-      <NewListingDialog
-        isOpen={newListingOpen}
-        onClose={() => setNewListingOpen(false)}
-        onCreated={(created) => {
-          setListings(prev => [
-            {
-              ...created,
-              reservation_id: null,
-              reservation_type: null,
-              reservation_type_label: null,
-              reservation_status: null,
-              reservation_user_name: null,
-              reservation_unassigned: false,
-            },
-            ...prev,
-          ]);
-          setNewListingOpen(false);
-          showToast(`${created.listing_title} is live on the shop`, 'success');
-        }}
-      />
+      {newListingDialogUsed && (
+        <NewListingDialog
+          isOpen={newListingOpen}
+          onClose={() => setNewListingOpen(false)}
+          onCreated={(created) => {
+            setListings(prev => [
+              {
+                ...created,
+                reservation_id: null,
+                reservation_type: null,
+                reservation_type_label: null,
+                reservation_status: null,
+                reservation_user_name: null,
+                reservation_unassigned: false,
+              },
+              ...prev,
+            ]);
+            setNewListingOpen(false);
+            showToast(`${created.listing_title} is live on the shop`, 'success');
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { api } from '@/lib/api';
+import { useCachedState } from '@/lib/admin-cache';
 import { ExtraExpense, CreateExtraExpenseRequest } from '@/lib/types/extra-expense';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -29,8 +30,8 @@ function formatCurrency(amount: number): string {
 export default function ExtraExpensesTab() {
   const { showToast } = useToast();
 
-  const [expenses, setExpenses] = useState<ExtraExpense[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [expenses, setExpenses, hadExpenses] = useCachedState<ExtraExpense[]>('finance:expenses', []);
+  const [loading, setLoading] = useState(!hadExpenses);
   const [fetchError, setFetchError] = useState<string | null>(null);
 
   // Dialog state
@@ -92,7 +93,7 @@ export default function ExtraExpensesTab() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [setExpenses]);
 
   useEffect(() => {
     fetchExpenses();

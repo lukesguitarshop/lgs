@@ -19,6 +19,7 @@ import {
 } from '@/lib/auth';
 import { clearCart } from '@/lib/cart';
 import { trackLogin, trackSignUp } from '@/lib/analytics';
+import { clearAdminCache } from '@/lib/admin-cache';
 
 interface AuthContextType {
   user: User | null;
@@ -67,6 +68,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const storedUser = getStoredUser();
         if (storedUser) {
           setUser(storedUser);
+          // The stored user is who the API said this token was last time, so pages can
+          // start on it right away. Waiting for the check below first put a full network
+          // round trip in front of every page's own requests. If the token turns out to
+          // be dead, the catch signs the visitor out exactly as before; the API rejects
+          // anything a stale session tried in the meantime.
+          setIsLoading(false);
         }
 
         // Then validate with API
@@ -87,6 +94,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           } else {
             // Token invalid, clear auth
             authLogout();
+            clearAdminCache();
             setUser(null);
           }
         }
@@ -140,6 +148,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     authLogout();
     clearCart();
+    clearAdminCache();
     setUser(null);
   }, [endImpersonation]);
 

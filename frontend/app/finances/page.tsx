@@ -1,18 +1,35 @@
 'use client';
 
-import { useLayoutEffect } from 'react';
+import { useEffect, useLayoutEffect } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Loader2 } from 'lucide-react';
 import { resolveFinanceTab } from '@/lib/finance-tab';
 import { setAdminTab, useAdminTab } from '@/lib/admin-nav';
-import TransactionsTab from '@/components/admin/TransactionsTab';
-import DashboardTab from '@/components/admin/DashboardTab';
-import MonthlyBreakdownTab from '@/components/admin/MonthlyBreakdownTab';
-import ExtraExpensesTab from '@/components/admin/ExtraExpensesTab';
-import FlipCalculatorTab from '@/components/admin/FlipCalculatorTab';
+
+// Each tab is its own chunk, so opening Finances downloads the tab being shown rather
+// than all five (the Dashboard alone brings the charting library). The rest are warmed
+// up in the background a moment later, so switching tabs is still immediate.
+const TabSpinner = () => (
+  <div className="flex items-center justify-center py-20">
+    <Loader2 className="h-8 w-8 animate-spin text-[#6E0114]" />
+  </div>
+);
+const tabLoaders = {
+  transactions: () => import('@/components/admin/TransactionsTab'),
+  dashboard: () => import('@/components/admin/DashboardTab'),
+  monthly: () => import('@/components/admin/MonthlyBreakdownTab'),
+  expenses: () => import('@/components/admin/ExtraExpensesTab'),
+  flipCalc: () => import('@/components/admin/FlipCalculatorTab'),
+};
+const TransactionsTab = dynamic(tabLoaders.transactions, { ssr: false, loading: TabSpinner });
+const DashboardTab = dynamic(tabLoaders.dashboard, { ssr: false, loading: TabSpinner });
+const MonthlyBreakdownTab = dynamic(tabLoaders.monthly, { ssr: false, loading: TabSpinner });
+const ExtraExpensesTab = dynamic(tabLoaders.expenses, { ssr: false, loading: TabSpinner });
+const FlipCalculatorTab = dynamic(tabLoaders.flipCalc, { ssr: false, loading: TabSpinner });
 
 export default function FinancesPage() {
   const { isAdmin, isLoading } = useAuth();
@@ -26,6 +43,14 @@ export default function FinancesPage() {
   }, []);
 
   const handleFinanceTabChange = (value: string) => setAdminTab('finances', value);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    const timer = setTimeout(() => {
+      for (const load of Object.values(tabLoaders)) load().catch(() => {});
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, [isAdmin]);
 
   if (isLoading) return null;
 

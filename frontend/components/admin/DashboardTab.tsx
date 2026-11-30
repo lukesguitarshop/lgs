@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { api } from '@/lib/api';
+import { useCachedState } from '@/lib/admin-cache';
 import { FinanceSummary } from '@/lib/types/finance-summary';
 import { Transaction } from '@/lib/types/transaction';
 import { profitForMonth } from '@/lib/monthly-profit';
@@ -95,9 +96,11 @@ function buildTradeGroups(transactions: Transaction[]): TradeGroup[] {
 }
 
 export default function DashboardTab() {
-  const [summary, setSummary] = useState<FinanceSummary | null>(null);
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [loading, setLoading] = useState(true);
+  // Both are shared with the other Finances tabs and kept across visits: the dashboard
+  // draws from what was last loaded and the fetch below brings it up to date.
+  const [summary, setSummary, hadSummary] = useCachedState<FinanceSummary | null>('finance:summary', null);
+  const [transactions, setTransactions, hadTransactions] = useCachedState<Transaction[]>('finance:transactions', []);
+  const [loading, setLoading] = useState(!(hadSummary && hadTransactions));
 
   useEffect(() => {
     async function fetchData() {
@@ -115,7 +118,7 @@ export default function DashboardTab() {
       }
     }
     fetchData();
-  }, []);
+  }, [setSummary, setTransactions]);
 
   if (loading) {
     return (

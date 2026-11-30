@@ -114,7 +114,7 @@ export function NewMessageModal({
   const fetchListings = useCallback(async () => {
     setLoadingListings(true);
     try {
-      const data = await api.authGet<AdminListing[]>('/admin/listings');
+      const data = await api.authGet<AdminListing[]>('/admin/listings?slim=true');
       setListings(data);
     } catch (err) {
       console.error('Failed to fetch listings:', err);

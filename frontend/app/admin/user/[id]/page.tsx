@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { api } from '@/lib/api';
+import { readAdminCache, useCachedState } from '@/lib/admin-cache';
 import { openImpersonationTab, impersonationErrorMessage } from '@/lib/impersonation';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
@@ -101,17 +102,19 @@ export default function AdminUserDetailPage() {
   const userId = params.id as string;
   const { isAdmin, isLoading: authLoading, isAuthenticated, setShowLoginModal, user: currentUser } = useAuth();
 
-  const [user, setUser] = useState<UserDetail | null>(null);
-  const [orders, setOrders] = useState<UserOrder[]>([]);
+  // Kept per customer across visits: going back to someone you just looked at shows
+  // their page at once while the four requests below refresh it.
+  const [user, setUser, hadUser] = useCachedState<UserDetail | null>(`admin:user:${userId}`, null);
+  const [orders, setOrders, hadOrders] = useCachedState<UserOrder[]>(`admin:user-orders:${userId}`, []);
   const [storeCredit, setStoreCredit] = useState<number | null>(null);
   const [storeCreditHistory, setStoreCreditHistory] = useState<{ type: string; amount: number; reason: string; createdAt: string }[]>([]);
   const [editingCredit, setEditingCredit] = useState(false);
   const [editCreditValue, setEditCreditValue] = useState('');
   const [savingCredit, setSavingCredit] = useState(false);
-  const [activity, setActivity] = useState<ActivityEntry[]>([]);
-  const [loadingActivity, setLoadingActivity] = useState(true);
-  const [loading, setLoading] = useState(true);
-  const [loadingOrders, setLoadingOrders] = useState(true);
+  const [activity, setActivity, hadActivity] = useCachedState<ActivityEntry[]>(`admin:user-activity:${userId}`, []);
+  const [loadingActivity, setLoadingActivity] = useState(!hadActivity);
+  const [loading, setLoading] = useState(!hadUser);
+  const [loadingOrders, setLoadingOrders] = useState(!hadOrders);
   const [error, setError] = useState<string | null>(null);
   const [impersonating, setImpersonating] = useState(false);
   const [showMessageModal, setShowMessageModal] = useState(false);
@@ -148,7 +151,7 @@ export default function AdminUserDetailPage() {
   const [copiedAddress, setCopiedAddress] = useState(false);
 
   const fetchUser = useCallback(async () => {
-    setLoading(true);
+    setLoading(!readAdminCache(`admin:user:${userId}`));
     setError(null);
     try {
       const data = await api.authGet<UserDetail>(`/admin/users/${userId}`);
@@ -174,10 +177,10 @@ export default function AdminUserDetailPage() {
     } finally {
       setLoading(false);
     }
-  }, [userId]);
+  }, [userId, setUser]);
 
   const fetchOrders = useCallback(async () => {
-    setLoadingOrders(true);
+    setLoadingOrders(!readAdminCache(`admin:user-orders:${userId}`));
     try {
       const data = await api.authGet<UserOrder[]>(`/admin/users/${userId}/orders`);
       setOrders(data);
@@ -186,7 +189,7 @@ export default function AdminUserDetailPage() {
     } finally {
       setLoadingOrders(false);
     }
-  }, [userId]);
+  }, [userId, setOrders]);
 
   const handleRequestReview = async () => {
     setRequestingReview(true);
@@ -241,7 +244,7 @@ export default function AdminUserDetailPage() {
   };
 
   const fetchActivity = useCallback(async () => {
-    setLoadingActivity(true);
+    setLoadingActivity(!readAdminCache(`admin:user-activity:${userId}`));
     try {
       const data = await api.authGet<ActivityEntry[]>(`/admin/users/${userId}/activity`);
       setActivity(data);
@@ -250,7 +253,7 @@ export default function AdminUserDetailPage() {
     } finally {
       setLoadingActivity(false);
     }
-  }, [userId]);
+  }, [userId, setActivity]);
 
   const fetchStoreCredit = useCallback(async () => {
     try {

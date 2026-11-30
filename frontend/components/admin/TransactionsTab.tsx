@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { api } from '@/lib/api';
+import { useCachedState } from '@/lib/admin-cache';
 import { Transaction, CreateTransactionRequest } from '@/lib/types/transaction';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -187,8 +188,10 @@ function stripEditTxnParam() {
 
 export default function TransactionsTab() {
   const { showToast } = useToast();
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [loading, setLoading] = useState(false);
+  // Shared with the Dashboard tab and kept across visits, so the table is on screen
+  // straight away and the fetch below refreshes it.
+  const [transactions, setTransactions, hadTransactions] = useCachedState<Transaction[]>('finance:transactions', []);
+  const [loading, setLoading] = useState(!hadTransactions);
   const [saving, setSaving] = useState(false);
 
   // Add/Edit dialog
@@ -294,7 +297,7 @@ export default function TransactionsTab() {
     } finally {
       setLoading(false);
     }
-  }, [showToast]);
+  }, [showToast, setTransactions]);
 
   useEffect(() => {
     fetchTransactions();

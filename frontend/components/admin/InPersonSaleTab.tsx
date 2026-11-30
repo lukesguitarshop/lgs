@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Image from 'next/image';
 import { useSearchParams } from 'next/navigation';
 import { api } from '@/lib/api';
+import { readAdminCache } from '@/lib/admin-cache';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { StateBlock } from '@/components/ui/state-block';
@@ -83,8 +84,12 @@ function holdLabel(listing: SaleListing): string | null {
  */
 export function InPersonSaleTab() {
   const searchParams = useSearchParams();
-  const [listings, setListings] = useState<SaleListing[]>([]);
-  const [loading, setLoading] = useState(true);
+  // The Listings page keeps its (slim) list in the admin cache; if it has been open this
+  // session the picker starts from that instead of a spinner.
+  const [listings, setListings] = useState<SaleListing[]>(
+    () => readAdminCache<SaleListing[]>('admin:listings')?.filter((l) => !l.disabled) ?? [],
+  );
+  const [loading, setLoading] = useState(() => !readAdminCache('admin:listings'));
   const [loadError, setLoadError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<SaleListing | null>(null);
@@ -100,7 +105,8 @@ export function InPersonSaleTab() {
     let cancelled = false;
     (async () => {
       try {
-        const data = await api.authGet<SaleListing[]>('/admin/listings');
+        // slim: the picker shows a thumbnail, a title and a price, nothing more.
+        const data = await api.authGet<SaleListing[]>('/admin/listings?slim=true');
         if (!cancelled) setListings(data.filter((l) => !l.disabled));
       } catch (err) {
         if (!cancelled) {

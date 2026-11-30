@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { readAdminCache, writeAdminCache } from '@/lib/admin-cache';
 import Link from 'next/link';
 import Image from 'next/image';
 import { Button } from '@/components/ui/button';
@@ -40,10 +41,22 @@ import {
  * Lives inside the Other Tools page — holds are occasional, so they don't
  * warrant a permanent top-level tab. The host page owns the admin gate.
  */
+// The view the tab opens on (active only, no filters) is kept across visits, so it is
+// on screen at once and refreshes underneath. Filtered views are always fetched fresh.
+const DEFAULT_VIEW_KEY = 'admin:reservations';
+interface DefaultView {
+  reservations: AdminReservation[];
+  summary: ReservationSummary;
+}
+
 export function ReservationsTab() {
-  const [reservations, setReservations] = useState<AdminReservation[]>([]);
-  const [summary, setSummary] = useState<ReservationSummary | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [reservations, setReservations] = useState<AdminReservation[]>(
+    () => readAdminCache<DefaultView>(DEFAULT_VIEW_KEY)?.reservations ?? [],
+  );
+  const [summary, setSummary] = useState<ReservationSummary | null>(
+    () => readAdminCache<DefaultView>(DEFAULT_VIEW_KEY)?.summary ?? null,
+  );
+  const [loading, setLoading] = useState(() => !readAdminCache(DEFAULT_VIEW_KEY));
   const [error, setError] = useState<string | null>(null);
 
   // Active-only is on by default so the list shows what's live.
@@ -55,7 +68,8 @@ export function ReservationsTab() {
   const [migrationResult, setMigrationResult] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    setLoading(true);
+    const isDefaultView = activeOnly && !statusFilter && !typeFilter;
+    setLoading(!(isDefaultView && readAdminCache(DEFAULT_VIEW_KEY)));
     setError(null);
     try {
       const [rows, stats] = await Promise.all([
@@ -68,6 +82,7 @@ export function ReservationsTab() {
       ]);
       setReservations(rows);
       setSummary(stats);
+      if (isDefaultView) writeAdminCache<DefaultView>(DEFAULT_VIEW_KEY, { reservations: rows, summary: stats });
     } catch (err) {
       setError(
         err && typeof err === 'object' && 'message' in err

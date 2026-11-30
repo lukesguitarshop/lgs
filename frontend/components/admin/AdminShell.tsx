@@ -6,6 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { ArrowUpRight, CornerDownLeft, LogOut, Menu, Search, X } from 'lucide-react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { api } from '@/lib/api';
+import { useCachedState } from '@/lib/admin-cache';
 import { useAuth } from '@/contexts/AuthContext';
 import {
   ADMIN_NAV,
@@ -61,15 +62,11 @@ const ADMIN_PORTAL: Portal = {
   menuLabel: 'Admin',
   fallback: { group: 'Admin', label: 'Back office' },
   palettePlaceholder: 'Jump to orders, flip calculator, snippets…',
+  // Two counts from the database. This used to download the whole inbox and the whole
+  // offers list, on every page, every minute, just to add them up.
   loadBadges: async () => {
-    const [conversations, offers] = await Promise.all([
-      api.authGet<{ unreadCount: number }[]>('/messages/conversations'),
-      api.authGet<{ offerStatus: string | null }[]>('/admin/conversation-offers'),
-    ]);
-    return {
-      messages: conversations.reduce((sum, c) => sum + c.unreadCount, 0),
-      offers: offers.filter((o) => o.offerStatus === 'active').length,
-    };
+    const counts = await api.authGet<Badges>('/admin/badges');
+    return { messages: counts.messages, offers: counts.offers };
   },
 };
 
@@ -94,7 +91,8 @@ const BADGE_STYLE: Record<BadgeKey, string> = {
 };
 
 function useBadges(enabled: boolean, portal: Portal): Badges {
-  const [badges, setBadges] = useState<Badges>({ messages: 0, offers: 0 });
+  // Kept across visits, so the counts do not blink back to zero on every page change.
+  const [badges, setBadges] = useCachedState<Badges>(`${portal.id}:badges`, { messages: 0, offers: 0 });
 
   useEffect(() => {
     if (!enabled) return;
@@ -119,7 +117,7 @@ function useBadges(enabled: boolean, portal: Portal): Badges {
       window.removeEventListener('focus', load);
       window.removeEventListener('portal-badges-stale', load);
     };
-  }, [enabled, portal]);
+  }, [enabled, portal, setBadges]);
 
   return badges;
 }

@@ -28,6 +28,7 @@ import {
   Guitar,
 } from 'lucide-react';
 import { api, extendReservation, convertReservationToSale } from '@/lib/api';
+import { readAdminCache, useCachedState } from '@/lib/admin-cache';
 import {
   statusBadgeClasses,
   typeBadgeClasses,
@@ -67,8 +68,9 @@ export default function ReservationDetailPage({
   const router = useRouter();
   const { isAdmin, isLoading: authLoading } = useAuth();
 
-  const [reservation, setReservation] = useState<AdminReservation | null>(null);
-  const [loading, setLoading] = useState(true);
+  const cacheKey = `admin:reservation:${id}`;
+  const [reservation, setReservation, hadReservation] = useCachedState<AdminReservation | null>(cacheKey, null);
+  const [loading, setLoading] = useState(!hadReservation);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
@@ -78,7 +80,9 @@ export default function ReservationDetailPage({
   const [depositing, setDepositing] = useState(false);
 
   const load = useCallback(async () => {
-    setLoading(true);
+    // Full-page spinner only on a first visit; after that the page stays up and
+    // the new data replaces the old when it arrives.
+    setLoading(!readAdminCache(cacheKey));
     setError(null);
     try {
       const data = await api.authGet<AdminReservation>(`/admin/reservations/${id}`);
@@ -92,7 +96,7 @@ export default function ReservationDetailPage({
     } finally {
       setLoading(false);
     }
-  }, [id]);
+  }, [id, cacheKey, setReservation]);
 
   useEffect(() => {
     if (isAdmin) load();

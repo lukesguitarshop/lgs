@@ -6,6 +6,7 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 import { Eye, Loader2 } from 'lucide-react';
 import { getViewAnalytics, type ViewAnalytics } from '@/lib/api';
 import { listingPath } from '@/lib/seo';
+import { useCachedState } from '@/lib/admin-cache';
 
 /**
  * The admin Analytics page. Each kind of analytics is one <Section>, fed by its own
@@ -61,7 +62,8 @@ function StatTile({ label, value, note }: { label: string; value: number; note?:
 
 function ListingViewsSection() {
   const [days, setDays] = useState<number>(30);
-  const [data, setData] = useState<ViewAnalytics | null>(null);
+  // The last range loaded is kept across visits, so the tab reopens with its chart drawn.
+  const [data, setData] = useCachedState<ViewAnalytics | null>('admin:view-analytics', null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -78,7 +80,7 @@ function ListingViewsSection() {
     return () => {
       cancelled = true;
     };
-  }, [days]);
+  }, [days, setData]);
 
   // The response echoes its range, so a mismatch means the new range is still loading.
   const loading = !error && data?.days !== days;
