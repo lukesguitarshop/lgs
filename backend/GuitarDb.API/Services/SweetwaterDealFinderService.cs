@@ -92,6 +92,11 @@ public class SweetwaterDealFinderService
 
             foreach (var listing in listings)
             {
+                // A neck or a set of pickups isn't a guitar; never priced, never stored.
+                // Sweetwater listings only come with a title.
+                if (PartsListingDetector.IsPartOnly(listing.Title, null))
+                    continue;
+
                 try
                 {
                     var (potentialBuy, priceResult) = await ProcessListingAsync(listing, dealThresholdPercent, cancellationToken);
@@ -119,6 +124,16 @@ public class SweetwaterDealFinderService
             }
 
             // Cleanup
+            var storedParts = (await _mongoDbService.GetSweetwaterPotentialBuyTitlesAsync(cancellationToken))
+                .Where(x => PartsListingDetector.IsPartOnly(x.Title, null))
+                .Select(x => x.Id)
+                .ToList();
+            if (storedParts.Count > 0)
+            {
+                var partsRemoved = await _mongoDbService.DeleteSweetwaterPotentialBuysByIdsAsync(storedParts, cancellationToken);
+                _logger.LogInformation("Removed {Count} stored Sweetwater parts listings (necks, pickups)", partsRemoved);
+            }
+
             if (removeStaleListings)
             {
                 var staleRemoved = await _mongoDbService.DeleteStaleSweetwaterPotentialBuysAsync(startTime, cancellationToken);

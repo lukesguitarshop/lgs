@@ -2714,6 +2714,23 @@ public class MongoDbService
         return existing.ToHashSet();
     }
 
+    /// <summary>Id, title and description of every listing not yet purchased, for the parts check.</summary>
+    public async Task<List<(string Id, string Title, string? Description)>> GetPotentialBuyTextsAsync(CancellationToken ct = default)
+    {
+        var rows = await _potentialBuysCollection
+            .Find(x => !x.Purchased)
+            .Project(x => new { x.Id, x.ListingTitle, x.Description })
+            .ToListAsync(ct);
+        return rows.Select(r => (r.Id!, r.ListingTitle, r.Description)).ToList();
+    }
+
+    public async Task<long> DeletePotentialBuysByIdsAsync(IEnumerable<string> ids, CancellationToken ct = default)
+    {
+        var filter = Builders<PotentialBuy>.Filter.In(x => x.Id, ids);
+        var result = await _potentialBuysCollection.DeleteManyAsync(filter, ct);
+        return result.DeletedCount;
+    }
+
     /// <summary>
     /// Delete listings that weren't seen in the current scrape run (no longer on Reverb).
     /// </summary>
@@ -3011,6 +3028,23 @@ public class MongoDbService
         productOverride.UpdatedAt = DateTime.UtcNow;
         await _productOverridesCollection.ReplaceOneAsync(x => x.Key == productOverride.Key, productOverride,
             new ReplaceOptions { IsUpsert = true }, ct);
+    }
+
+    /// <summary>Id and title of every Sweetwater listing not yet purchased, for the parts check.</summary>
+    public async Task<List<(string Id, string Title)>> GetSweetwaterPotentialBuyTitlesAsync(CancellationToken ct = default)
+    {
+        var rows = await _sweetwaterPotentialBuysCollection
+            .Find(x => !x.Purchased)
+            .Project(x => new { x.Id, x.ListingTitle })
+            .ToListAsync(ct);
+        return rows.Select(r => (r.Id!, r.ListingTitle)).ToList();
+    }
+
+    public async Task<long> DeleteSweetwaterPotentialBuysByIdsAsync(IEnumerable<string> ids, CancellationToken ct = default)
+    {
+        var filter = Builders<SweetwaterPotentialBuy>.Filter.In(x => x.Id, ids);
+        var result = await _sweetwaterPotentialBuysCollection.DeleteManyAsync(filter, ct);
+        return result.DeletedCount;
     }
 
     public async Task<long> DeleteStaleSweetwaterPotentialBuysAsync(DateTime scraperRunStartTime, CancellationToken ct = default)

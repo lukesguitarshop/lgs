@@ -81,7 +81,7 @@ public static class RepairDetector
         return false;
     }
 
-    private static string? HtmlToText(string? html)
+    internal static string? HtmlToText(string? html)
     {
         if (string.IsNullOrWhiteSpace(html)) return null;
         var text = Regex.Replace(html, @"<\s*(br|/p|/li|/div|/h\d)\s*/?>", "\n", RegexOptions.IgnoreCase);

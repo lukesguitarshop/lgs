@@ -100,10 +100,17 @@ public class DealFinderService
                 result.ListingsChecked += listings.Count;
                 _logger.LogInformation("Fetched {Count} listings for {Name}", listings.Count, filterSet.Name);
 
-                int withPriceGuide = 0, withoutPriceGuide = 0, dealsFound = 0, errors = 0, lookupErrors = 0;
+                int withPriceGuide = 0, withoutPriceGuide = 0, dealsFound = 0, errors = 0, lookupErrors = 0, partsSkipped = 0;
 
                 foreach (var listing in listings)
                 {
+                    // A neck or a set of pickups isn't a guitar; never priced, never stored
+                    if (PartsListingDetector.IsPartOnly(listing.Title, listing.Description))
+                    {
+                        partsSkipped++;
+                        continue;
+                    }
+
                     try
                     {
                         var (potentialBuy, priceResult) = await ProcessListingAsync(listing, dealThresholdPercent, cancellationToken);
@@ -130,6 +137,9 @@ public class DealFinderService
                     await Task.Delay(200, cancellationToken); // Rate limiting
                 }
 
+                if (partsSkipped > 0)
+                    _logger.LogInformation("{Name}: left out {Count} parts listings (necks, pickups)", filterSet.Name, partsSkipped);
+
                 _logger.LogInformation("{Name}: {Deals} deals, {WithGuide} with price data, {WithoutGuide} without, {Errors} errors, {LookupErrors} lookup errors",
                     filterSet.Name, dealsFound, withPriceGuide, withoutPriceGuide, errors, lookupErrors);
 
@@ -141,6 +151,7 @@ public class DealFinderService
             }
 
             // Cleanup
+            await RemoveStoredPartsListingsAsync(cancellationToken);
             long staleRemoved = 0, oldResolvedRemoved = 0;
             if (removeStaleListings)
             {
@@ -276,6 +287,9 @@ public class DealFinderService
 
                 foreach (var listing in listings.Where(l => !known.Contains(l.Id)))
                 {
+                    if (PartsListingDetector.IsPartOnly(listing.Title, listing.Description))
+                        continue;
+
                     try
                     {
                         var (potentialBuy, priceResult) = await ProcessListingAsync(listing, dealThresholdPercent, cancellationToken);
@@ -293,6 +307,14 @@ public class DealFinderService
 
                     await Task.Delay(200, cancellationToken); // Rate limiting
                 }
+            }
+
+            // Once per start-up, so parts stored before the filter existed go without
+            // waiting for the next full sweep
+            if (!_storedPartsRemoved)
+            {
+                await RemoveStoredPartsListingsAsync(cancellationToken);
+                _storedPartsRemoved = true;
             }
 
             result.MissedDeals = await CheckForQuickSalesAsync(startTime, cancellationToken);
@@ -399,6 +421,25 @@ public class DealFinderService
         }
 
         return filterSets;
+    }
+
+    private bool _storedPartsRemoved;
+
+    /// <summary>
+    /// Deletes stored listings that sell a part, not a guitar. Purchased records stay,
+    /// as a record of what was bought.
+    /// </summary>
+    private async Task RemoveStoredPartsListingsAsync(CancellationToken ct)
+    {
+        var stored = await _mongoDbService.GetPotentialBuyTextsAsync(ct);
+        var parts = stored
+            .Where(x => PartsListingDetector.IsPartOnly(x.Title, x.Description))
+            .Select(x => x.Id)
+            .ToList();
+        if (parts.Count == 0) return;
+
+        var removed = await _mongoDbService.DeletePotentialBuysByIdsAsync(parts, ct);
+        _logger.LogInformation("Removed {Count} stored parts listings (necks, pickups)", removed);
     }
 
     private async Task<(PotentialBuy Buy, SoldPriceResult PriceResult)> ProcessListingAsync(
