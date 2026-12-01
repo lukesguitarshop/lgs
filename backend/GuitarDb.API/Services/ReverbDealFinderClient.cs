@@ -29,10 +29,14 @@ public class ReverbDealFinderClient
     private string BaseUrl => _configuration["ReverbApi:BaseUrl"] ?? "https://api.reverb.com/api";
     private int RateLimitDelayMs => _configuration.GetValue<int>("ReverbApi:RateLimitDelayMs", 500);
 
+    /// <summary>
+    /// Live listings for the given makes, newest first, whether or not they take offers -
+    /// the caller knows the sold median, so it decides which no-offer listings are worth
+    /// keeping (<see cref="SoldPriceService.KeepsListing"/>).
+    /// </summary>
     public async Task<List<ReverbListing>> FetchPublicListingsAsync(
         List<string> makes,
         decimal priceMax,
-        bool acceptsOffers,
         int perPage,
         int maxListings,
         string? category = null,
@@ -45,7 +49,7 @@ public class ReverbDealFinderClient
         var allListings = new List<ReverbListing>();
         var allowedMakes = new HashSet<string>(makes, StringComparer.OrdinalIgnoreCase);
         var makeParams = string.Join("&", makes.Select(m => $"make[]={Uri.EscapeDataString(m)}"));
-        var baseUrl = $"{BaseUrl}/listings/all?{makeParams}&price_max={priceMax}&accepts_offers={acceptsOffers.ToString().ToLower()}&sort=created_at-desc&per_page={perPage}";
+        var baseUrl = $"{BaseUrl}/listings/all?{makeParams}&price_max={priceMax}&sort=created_at-desc&per_page={perPage}";
 
         if (!string.IsNullOrEmpty(category))
             baseUrl += $"&category={Uri.EscapeDataString(category)}";
@@ -85,12 +89,11 @@ public class ReverbDealFinderClient
                 var liveListings = listingsResponse.Listings
                     .Where(l => !stopAtPublishedBefore.HasValue || l.PublishedAt is null || l.PublishedAt.Value.ToUniversalTime() >= stopAtPublishedBefore.Value)
                     .Where(l => l.State.Slug.Equals("live", StringComparison.OrdinalIgnoreCase))
-                    .Where(l => l.OffersEnabled)
                     .Where(l => allowedMakes.Contains(l.Make))
                     .ToList();
 
                 allListings.AddRange(liveListings);
-                _logger.LogInformation("Page {Page}: {Count} live offer-enabled listings (total: {Total})", page, liveListings.Count, allListings.Count);
+                _logger.LogInformation("Page {Page}: {Count} live listings (total: {Total})", page, liveListings.Count, allListings.Count);
 
                 if (allListings.Count >= maxListings)
                 {

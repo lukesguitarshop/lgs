@@ -126,6 +126,72 @@ public class DealRuleTests
     }
 
     [Theory]
+    [InlineData(1700, true)]     // exactly 15% under the $2,000 median
+    [InlineData(1699.99, true)]
+    [InlineData(1700.01, false)] // just short of 15% under
+    [InlineData(2000, false)]
+    public void No_offer_listing_is_kept_only_at_15_percent_or_more_under_the_median(decimal delivered, bool kept)
+    {
+        var buy = Buy(delivered);
+        SoldPriceService.Apply(buy, Match(Product()), canShip: true, thresholdPercent: 110);
+
+        Assert.Equal(kept, SoldPriceService.KeepsListing(buy, offersEnabled: false));
+    }
+
+    [Fact]
+    public void No_offer_listing_is_judged_on_the_delivered_price()
+    {
+        // $1,650 asking is under the line, but $100 shipping puts it over
+        var buy = new PotentialBuy { Price = 1650, TotalPrice = 1750 };
+        SoldPriceService.Apply(buy, Match(Product()), canShip: true, thresholdPercent: 110);
+
+        Assert.False(SoldPriceService.KeepsListing(buy, offersEnabled: false));
+    }
+
+    [Theory]
+    [InlineData(1700.01)]
+    [InlineData(2500)]
+    public void Listing_that_takes_offers_is_kept_at_any_price(decimal delivered)
+    {
+        var buy = Buy(delivered);
+        SoldPriceService.Apply(buy, Match(Product()), canShip: true, thresholdPercent: 110);
+
+        Assert.True(SoldPriceService.KeepsListing(buy, offersEnabled: true));
+    }
+
+    [Fact]
+    public void Listing_that_takes_offers_is_kept_without_a_price()
+    {
+        var buy = Buy(1000);
+        SoldPriceService.Apply(buy, new SoldPriceResult(), canShip: true, thresholdPercent: 110);
+
+        Assert.True(SoldPriceService.KeepsListing(buy, offersEnabled: true));
+    }
+
+    [Fact]
+    public void No_offer_listing_without_a_trusted_median_is_dropped()
+    {
+        var unpriced = Buy(1000);
+        SoldPriceService.Apply(unpriced, new SoldPriceResult(), canShip: true, thresholdPercent: 110);
+        Assert.False(SoldPriceService.KeepsListing(unpriced, offersEnabled: false));
+
+        // Half the median, but the median comes from a loose text match
+        var untrusted = Buy(1000);
+        SoldPriceService.Apply(untrusted, Match(Product(), MatchSources.TextSearch), canShip: true, thresholdPercent: 110);
+        Assert.False(SoldPriceService.KeepsListing(untrusted, offersEnabled: false));
+    }
+
+    [Fact]
+    public void No_offer_threshold_can_be_set()
+    {
+        var buy = Buy(1800);
+        SoldPriceService.Apply(buy, Match(Product()), canShip: true, thresholdPercent: 110);
+
+        Assert.False(SoldPriceService.KeepsListing(buy, offersEnabled: false, noOfferThresholdPercent: 85));
+        Assert.True(SoldPriceService.KeepsListing(buy, offersEnabled: false, noOfferThresholdPercent: 90));
+    }
+
+    [Theory]
     [InlineData("Player II Stratocaster", "Fender Player II Stratocaster", true)]
     [InlineData("Player II Stratocaster - Black", "Fender Player II Stratocaster", true)]
     [InlineData("Player II Stratocaster HSS w/ upgraded pickups and locking tuners", "Fender Player II Stratocaster", false)]

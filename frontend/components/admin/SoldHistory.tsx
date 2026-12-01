@@ -139,10 +139,34 @@ export function SoldPriceLine({ deal }: { deal: SoldPricedDeal }) {
 const pct = (rate: number) => `${+(rate * 100).toFixed(2)}%`;
 
 /** "Offer $1,335 · max $1,380": what to offer to clear $250 ($200 at most) reselling at the sold median. */
-export function OfferLine({ deal, shipping }: { deal: SoldPricedDeal; shipping?: number | null }) {
+export function OfferLine({ deal, shipping, noOffers = false }: {
+  deal: SoldPricedDeal;
+  shipping?: number | null;
+  /** The seller takes no offers: show what the asking price leaves and never suggest an offer. */
+  noOffers?: boolean;
+}) {
   if (!deal.priceReliable || deal.soldMedian == null) return null;
   const s = suggestOffer({ price: deal.price, shipping, median: deal.soldMedian });
   if (!s) return null;
+
+  if (noOffers) {
+    const profit = Math.round(s.profitAtAsking);
+    return (
+      <p
+        className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px]"
+        title={
+          `The seller doesn't take offers, so the asking price is the price. ` +
+          `Buy: price + ${formatPrice(shipping ?? 0)} shipping, plus ${pct(BUY_TAX_RATE)} tax. ` +
+          `Sell at the ${formatPrice(deal.soldMedian)} median, less ${pct(SELL_FEE_RATE)} Reverb fees and ${formatPrice(SELL_SHIPPING)} shipping.`
+        }
+      >
+        <span className="label-mono-sm border border-foreground px-1.5 py-0.5 text-foreground">No offers</span>
+        <span className={profit >= MIN_PROFIT ? 'font-medium text-primary' : 'text-muted-foreground'}>
+          Asking price only · {formatPrice(Math.abs(profit))} {profit >= 0 ? 'profit' : 'loss'} at asking
+        </span>
+      </p>
+    );
+  }
 
   const explain =
     `Buy: price + ${formatPrice(shipping ?? 0)} shipping, plus ${pct(BUY_TAX_RATE)} tax. ` +

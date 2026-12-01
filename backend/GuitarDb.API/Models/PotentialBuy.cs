@@ -136,6 +136,13 @@ public class PotentialBuy : ISoldPriced
     [BsonElement("repair_note")]
     public string? RepairNote { get; set; }
 
+    /// <summary>
+    /// True when the seller takes no offers, so it's the asking price or nothing. Such a
+    /// listing is only stored when it's far enough under the median at asking.
+    /// </summary>
+    [BsonElement("no_offers")]
+    public bool NoOffers { get; set; }
+
     /// <summary>When the guitar was made as the matcher read it ("2015", "2010s") and where from.</summary>
     [BsonElement("detected_year")]
     public string? DetectedYear { get; set; }

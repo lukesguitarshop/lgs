@@ -677,7 +677,7 @@ function DealRow({ deal, missedView, busy, onPurchased, onDismiss, onSetProduct 
 
           {/* Sold price + condition */}
           <SoldPriceLine deal={deal} />
-          <OfferLine deal={deal} shipping={deal.shippingPrice} />
+          <OfferLine deal={deal} shipping={deal.shippingPrice} noOffers={deal.noOffers} />
 
           {/* Seller */}
           {deal.sellerName && (

@@ -39,6 +39,8 @@ export interface PotentialBuy {
   unreliableReason?: UnreliableReason;
   /** The sentence mentioning a headstock or neck repair, when the listing has one. */
   repairNote?: string;
+  /** The seller takes no offers; only kept when the asking price is 15%+ under the median. */
+  noOffers?: boolean;
   /** When the guitar was made as the matcher read it ("2015", "2010s"). */
   detectedYear?: string;
   /** Where detectedYear came from: listing, title, serial or description. */

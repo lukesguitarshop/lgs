@@ -287,6 +287,26 @@ public class SoldPriceService
         return delivered <= median * thresholdPercent / 100m && median <= budgetCap && canShip;
     }
 
+    /// <summary>
+    /// A listing that takes no offers has to be a deal at its asking price: delivered at or
+    /// under this share of the sold median, so 15% or more below it.
+    /// DealFinder:NoOfferThresholdPercent overrides it.
+    /// </summary>
+    public const decimal DefaultNoOfferThresholdPercent = 85;
+
+    /// <summary>
+    /// Whether the Reverb deal finder stores a listing. One that takes offers always is, as
+    /// before - a high asking price can be negotiated down. One that doesn't is kept only when
+    /// a trusted median says the delivered price is already at or under the no-offer threshold.
+    /// </summary>
+    public static bool KeepsListing(ISoldPriced buy, bool offersEnabled, decimal noOfferThresholdPercent = DefaultNoOfferThresholdPercent)
+    {
+        if (offersEnabled) return true;
+        if (!buy.PriceReliable || buy.SoldMedian is not { } median || median <= 0) return false;
+        var delivered = buy.TotalPrice ?? buy.Price;
+        return delivered <= median * noOfferThresholdPercent / 100m;
+    }
+
     private async Task<(List<CspResponse> Results, bool Failed)> SearchCachedAsync(string query, CancellationToken ct)
     {
         if (_searchCache.TryGetValue(query, out var cached) && DateTime.UtcNow - cached.At < _cacheAge)

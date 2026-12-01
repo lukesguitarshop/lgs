@@ -79,6 +79,7 @@ public class DealFinderService
             var filterSets = GetFilterSets();
 
             var dealThresholdPercent = _configuration.GetValue<decimal>("DealFinder:DealThresholdPercent", 110);
+            var noOfferThresholdPercent = NoOfferThresholdPercent;
             int totalWithPriceGuide = 0, totalWithoutPriceGuide = 0, totalDealsFound = 0, totalErrors = 0, totalLookupErrors = 0;
 
             // Process each filter set
@@ -89,7 +90,6 @@ public class DealFinderService
                 var listings = await _apiClient.FetchPublicListingsAsync(
                     filterSet.Makes,
                     filterSet.PriceMax,
-                    filterSet.AcceptsOffers,
                     filterSet.PerPage,
                     filterSet.MaxListings,
                     filterSet.Category,
@@ -100,7 +100,7 @@ public class DealFinderService
                 result.ListingsChecked += listings.Count;
                 _logger.LogInformation("Fetched {Count} listings for {Name}", listings.Count, filterSet.Name);
 
-                int withPriceGuide = 0, withoutPriceGuide = 0, dealsFound = 0, errors = 0, lookupErrors = 0, partsSkipped = 0;
+                int withPriceGuide = 0, withoutPriceGuide = 0, dealsFound = 0, errors = 0, lookupErrors = 0, partsSkipped = 0, noOfferSkipped = 0;
 
                 foreach (var listing in listings)
                 {
@@ -114,9 +114,18 @@ public class DealFinderService
                     try
                     {
                         var (potentialBuy, priceResult) = await ProcessListingAsync(listing, dealThresholdPercent, cancellationToken);
-                        await _mongoDbService.UpsertPotentialBuyAsync(potentialBuy, cancellationToken);
-
                         if (priceResult.LookupError) lookupErrors++;
+
+                        // No offers and not cheap enough at asking: not stored, so one stored
+                        // earlier (price raised, offers turned off) goes with the stale cleanup
+                        if (!SoldPriceService.KeepsListing(potentialBuy, listing.OffersEnabled, noOfferThresholdPercent))
+                        {
+                            noOfferSkipped++;
+                            await Task.Delay(200, cancellationToken); // Rate limiting
+                            continue;
+                        }
+
+                        await _mongoDbService.UpsertPotentialBuyAsync(potentialBuy, cancellationToken);
 
                         if (potentialBuy.HasPriceGuide)
                         {
@@ -139,6 +148,9 @@ public class DealFinderService
 
                 if (partsSkipped > 0)
                     _logger.LogInformation("{Name}: left out {Count} parts listings (necks, pickups)", filterSet.Name, partsSkipped);
+                if (noOfferSkipped > 0)
+                    _logger.LogInformation("{Name}: left out {Count} no-offer listings not delivered at or under {Percent}% of a trusted sold median",
+                        filterSet.Name, noOfferSkipped, noOfferThresholdPercent);
 
                 _logger.LogInformation("{Name}: {Deals} deals, {WithGuide} with price data, {WithoutGuide} without, {Errors} errors, {LookupErrors} lookup errors",
                     filterSet.Name, dealsFound, withPriceGuide, withoutPriceGuide, errors, lookupErrors);
@@ -257,6 +269,7 @@ public class DealFinderService
             var maxPages = _configuration.GetValue<int>("DealFinder:Incremental:MaxPagesPerSet", 3);
             var overlapMinutes = _configuration.GetValue<int>("DealFinder:Incremental:OverlapMinutes", 10);
             var dealThresholdPercent = _configuration.GetValue<decimal>("DealFinder:DealThresholdPercent", 110);
+            var noOfferThresholdPercent = NoOfferThresholdPercent;
 
             // Overlap re-reads a few minutes of already-seen listings so clock skew or a
             // listing published mid-run can't slip between two checks. Already-seen
@@ -271,7 +284,6 @@ public class DealFinderService
                 var listings = await _apiClient.FetchPublicListingsAsync(
                     filterSet.Makes,
                     filterSet.PriceMax,
-                    filterSet.AcceptsOffers,
                     filterSet.PerPage,
                     filterSet.MaxListings,
                     filterSet.Category,
@@ -293,12 +305,16 @@ public class DealFinderService
                     try
                     {
                         var (potentialBuy, priceResult) = await ProcessListingAsync(listing, dealThresholdPercent, cancellationToken);
-                        await _mongoDbService.UpsertPotentialBuyAsync(potentialBuy, cancellationToken);
-
-                        newListings++;
                         if (priceResult.LookupError) lookupErrors++;
-                        if (potentialBuy.HasPriceGuide) withPriceData++;
-                        if (potentialBuy.IsDeal) result.DealsFound++;
+
+                        if (SoldPriceService.KeepsListing(potentialBuy, listing.OffersEnabled, noOfferThresholdPercent))
+                        {
+                            await _mongoDbService.UpsertPotentialBuyAsync(potentialBuy, cancellationToken);
+
+                            newListings++;
+                            if (potentialBuy.HasPriceGuide) withPriceData++;
+                            if (potentialBuy.IsDeal) result.DealsFound++;
+                        }
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
@@ -395,6 +411,9 @@ public class DealFinderService
         return missed;
     }
 
+    private decimal NoOfferThresholdPercent =>
+        _configuration.GetValue<decimal>("DealFinder:NoOfferThresholdPercent", SoldPriceService.DefaultNoOfferThresholdPercent);
+
     private List<SearchFilterSet> GetFilterSets()
     {
         // Search filter sets (supports multiple categories like electric + acoustic)
@@ -410,7 +429,6 @@ public class DealFinderService
                     Name = "Default",
                     Makes = _configuration.GetSection("DealFinder:SearchFilters:Makes").Get<List<string>>() ?? new List<string> { "Fender", "Gibson", "PRS", "Schecter" },
                     PriceMax = _configuration.GetValue<decimal>("DealFinder:SearchFilters:PriceMax", 3500),
-                    AcceptsOffers = _configuration.GetValue<bool>("DealFinder:SearchFilters:AcceptsOffers", true),
                     PerPage = _configuration.GetValue<int>("DealFinder:SearchFilters:PerPage", 50),
                     MaxListings = _configuration.GetValue<int>("DealFinder:SearchFilters:MaxListings", 500),
                     Category = _configuration["DealFinder:SearchFilters:Category"] ?? "solid-body",
@@ -463,7 +481,8 @@ public class DealFinderService
             SellerPreferred = listing.Shop?.PreferredSeller ?? false,
             Make = listing.Make,
             Model = listing.Model,
-            RepairNote = RepairDetector.Find(listing.Title, listing.Description)
+            RepairNote = RepairDetector.Find(listing.Title, listing.Description),
+            NoOffers = !listing.OffersEnabled
         };
 
         // Shipping to our ZIP. Reverb's public API prices by region, not ZIP, so a
@@ -554,7 +573,6 @@ public class SearchFilterSet
     public string Name { get; set; } = "Default";
     public List<string> Makes { get; set; } = new();
     public decimal PriceMax { get; set; } = 3500;
-    public bool AcceptsOffers { get; set; } = true;
     public int PerPage { get; set; } = 50;
     public int MaxListings { get; set; } = 500;
     public string Category { get; set; } = "solid-body";
