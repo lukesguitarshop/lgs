@@ -2416,6 +2416,7 @@ public class MongoDbService
         decimal? minPrice = null,
         decimal? maxPrice = null,
         int? maxSellerReviews = null,
+        bool atOrBelowMedian = false,
         CancellationToken ct = default)
     {
         var filter = Builders<PotentialBuy>.Filter.Empty;
@@ -2476,6 +2477,15 @@ public class MongoDbService
             filter = b.And(filter, b.Or(
                 b.Lte(x => x.SellerFeedbackCount, maxSellerReviews.Value),
                 b.Eq(x => x.SellerFeedbackCount, null)));
+        }
+
+        // At or below the sold median only. A listing with no trusted median can't be
+        // placed on either side of it, so it goes too.
+        if (atOrBelowMedian)
+        {
+            filter = b.And(filter,
+                b.Eq(x => x.HasPriceGuide, true),
+                b.Gte(x => x.DiscountPercent, 0m));
         }
 
         var sortDef = sort?.ToLower() switch
@@ -2740,6 +2750,7 @@ public class MongoDbService
         decimal? minPrice = null,
         decimal? maxPrice = null,
         int? maxSellerListings = null,
+        bool atOrBelowMedian = false,
         CancellationToken ct = default)
     {
         var filter = Builders<SweetwaterPotentialBuy>.Filter.Empty;
@@ -2806,6 +2817,15 @@ public class MongoDbService
             filter = b.And(filter, b.Or(
                 b.Lte(x => x.SellerListingCount, maxSellerListings.Value),
                 b.Eq(x => x.SellerListingCount, null)));
+        }
+
+        // At or below the sold median only. A listing with no trusted median can't be
+        // placed on either side of it, so it goes too.
+        if (atOrBelowMedian)
+        {
+            filter = b.And(filter,
+                b.Eq(x => x.HasPriceGuide, true),
+                b.Gte(x => x.DiscountPercent, 0m));
         }
 
         var sortDef = sort?.ToLower() switch

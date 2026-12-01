@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import Image from 'next/image';
-import { Loader2, ExternalLink, X, Check, RefreshCw, Play, Trash2, Search, MapPin, Truck, HelpCircle, Store } from 'lucide-react';
+import { Loader2, ExternalLink, X, Check, RefreshCw, Play, Trash2, Search, MapPin, Truck, HelpCircle, TrendingDown, Store } from 'lucide-react';
 import { getSweetwaterPotentialBuys, getSweetwaterPotentialBuyStats, dismissSweetwaterPotentialBuy, dismissSweetwaterPotentialBuysBulk, dismissAllSweetwaterPotentialBuys, deleteAllSweetwaterPotentialBuys, markSweetwaterPotentialBuyPurchased, runSweetwaterDealFinder, getSweetwaterDealFinderStatus, setSweetwaterPotentialBuyProduct } from '@/lib/api';
 import type { ProductTarget } from '@/lib/api';
 import type { SweetwaterPotentialBuy, SweetwaterPotentialBuyStats } from '@/lib/types/sweetwater-potential-buy';
@@ -30,6 +30,7 @@ export function SweetwaterDealFinderTab() {
   const [maxPriceInput, setMaxPriceInput] = useState('');
   const [appliedFilters, setAppliedFilters] = useState<{ search: string; minPrice?: number; maxPrice?: number }>({ search: '' });
   const [smallSellersOnly, setSmallSellersOnly] = useState(false);
+  const [atOrBelowMedianOnly, setAtOrBelowMedianOnly] = useState(false);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [scraperRunning, setScraperRunning] = useState(false);
   const [scraperResult, setScraperResult] = useState<{ success: boolean; message: string } | null>(null);
@@ -52,7 +53,7 @@ export function SweetwaterDealFinderTab() {
     setFetchError(null);
     try {
       const [dealsData, statsData] = await Promise.all([
-        getSweetwaterPotentialBuys(statusFilter, sortBy, page, perPage, appliedFilters.search || undefined, appliedFilters.minPrice, appliedFilters.maxPrice, smallSellersOnly ? SMALL_SELLER_MAX_LISTINGS : undefined),
+        getSweetwaterPotentialBuys(statusFilter, sortBy, page, perPage, appliedFilters.search || undefined, appliedFilters.minPrice, appliedFilters.maxPrice, smallSellersOnly ? SMALL_SELLER_MAX_LISTINGS : undefined, atOrBelowMedianOnly),
         getSweetwaterPotentialBuyStats()
       ]);
       setDeals(dealsData.items);
@@ -74,7 +75,7 @@ export function SweetwaterDealFinderTab() {
   useEffect(() => {
     setCurrentPage(1);
     fetchDeals(1);
-  }, [statusFilter, sortBy, appliedFilters, smallSellersOnly]);
+  }, [statusFilter, sortBy, appliedFilters, smallSellersOnly, atOrBelowMedianOnly]);
 
   // Debounce search/price inputs before applying them as fetch filters
   useEffect(() => {
@@ -240,7 +241,7 @@ export function SweetwaterDealFinderTab() {
     setSortBy(next === 'priced' ? 'best-deal' : 'listed-newest');
   };
 
-  const hasFilters = !!(searchInput || minPriceInput || maxPriceInput || smallSellersOnly);
+  const hasFilters = !!(searchInput || minPriceInput || maxPriceInput || smallSellersOnly || atOrBelowMedianOnly);
 
   return (
     <section className="border border-foreground/15 bg-background">
@@ -367,18 +368,32 @@ export function SweetwaterDealFinderTab() {
               className={`${inputClass} sm:w-24`}
             />
           </div>
-          <button
-            type="button"
-            onClick={() => setSmallSellersOnly(v => !v)}
-            aria-pressed={smallSellersOnly}
-            title={`Hide guitars from sellers with more than ${SMALL_SELLER_MAX_LISTINGS} listings on Gear Exchange (shops)`}
-            className={`font-btn inline-flex h-10 cursor-pointer items-center justify-center gap-1.5 border px-3 text-[11px] whitespace-nowrap transition-colors focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none ${
-              smallSellersOnly ? 'border-foreground bg-foreground text-background' : 'border-foreground/20 bg-background text-foreground hover:border-foreground'
-            }`}
-          >
-            <Store className="h-3.5 w-3.5" aria-hidden />
-            ≤{SMALL_SELLER_MAX_LISTINGS} listings
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSmallSellersOnly(v => !v)}
+              aria-pressed={smallSellersOnly}
+              title={`Hide guitars from sellers with more than ${SMALL_SELLER_MAX_LISTINGS} listings on Gear Exchange (shops)`}
+              className={`font-btn inline-flex h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 border px-3 text-[11px] whitespace-nowrap transition-colors focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none ${
+                smallSellersOnly ? 'border-foreground bg-foreground text-background' : 'border-foreground/20 bg-background text-foreground hover:border-foreground'
+              }`}
+            >
+              <Store className="h-3.5 w-3.5" aria-hidden />
+              ≤{SMALL_SELLER_MAX_LISTINGS} listings
+            </button>
+            <button
+              type="button"
+              onClick={() => setAtOrBelowMedianOnly(v => !v)}
+              aria-pressed={atOrBelowMedianOnly}
+              title="Hide guitars priced above the sold median, and ones with no trusted median"
+              className={`font-btn inline-flex h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 border px-3 text-[11px] whitespace-nowrap transition-colors focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none ${
+                atOrBelowMedianOnly ? 'border-foreground bg-foreground text-background' : 'border-foreground/20 bg-background text-foreground hover:border-foreground'
+              }`}
+            >
+              <TrendingDown className="h-3.5 w-3.5" aria-hidden />
+              ≤ median
+            </button>
+          </div>
           <div className="flex items-center gap-1.5 sm:col-span-3 lg:col-span-1">
             {view === 'deals' && (
               <select
@@ -415,7 +430,7 @@ export function SweetwaterDealFinderTab() {
             {totalPages > 1 && ` · page ${currentPage} of ${totalPages}`}
             {hasFilters && (
               <button
-                onClick={() => { setSearchInput(''); setMinPriceInput(''); setMaxPriceInput(''); setSmallSellersOnly(false); }}
+                onClick={() => { setSearchInput(''); setMinPriceInput(''); setMaxPriceInput(''); setSmallSellersOnly(false); setAtOrBelowMedianOnly(false); }}
                 className="ml-3 cursor-pointer text-primary underline-offset-2 hover:underline"
               >
                 Clear filters

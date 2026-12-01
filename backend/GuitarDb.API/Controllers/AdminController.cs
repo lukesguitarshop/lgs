@@ -1243,11 +1243,12 @@ public class AdminController : ControllerBase
         [FromQuery] decimal? minPrice = null,
         [FromQuery] decimal? maxPrice = null,
         [FromQuery] int? maxSellerReviews = null,
+        [FromQuery] bool atOrBelowMedian = false,
         CancellationToken ct = default)
     {
         try
         {
-            var (potentialBuys, totalCount) = await _mongoDbService.GetPotentialBuysAsync(status, sort, page, perPage, search, minPrice, maxPrice, maxSellerReviews, ct);
+            var (potentialBuys, totalCount) = await _mongoDbService.GetPotentialBuysAsync(status, sort, page, perPage, search, minPrice, maxPrice, maxSellerReviews, atOrBelowMedian, ct);
             return Ok(new
             {
                 items = potentialBuys,
@@ -1597,11 +1598,12 @@ public class AdminController : ControllerBase
         [FromQuery] decimal? minPrice = null,
         [FromQuery] decimal? maxPrice = null,
         [FromQuery] int? maxSellerListings = null,
+        [FromQuery] bool atOrBelowMedian = false,
         CancellationToken ct = default)
     {
         try
         {
-            var (potentialBuys, totalCount) = await _mongoDbService.GetSweetwaterPotentialBuysAsync(status, sort, page, perPage, search, minPrice, maxPrice, maxSellerListings, ct);
+            var (potentialBuys, totalCount) = await _mongoDbService.GetSweetwaterPotentialBuysAsync(status, sort, page, perPage, search, minPrice, maxPrice, maxSellerListings, atOrBelowMedian, ct);
             return Ok(new
             {
                 items = potentialBuys,

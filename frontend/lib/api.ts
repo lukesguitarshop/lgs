@@ -189,7 +189,8 @@ export async function getPotentialBuys(
   search?: string,
   minPrice?: number,
   maxPrice?: number,
-  maxSellerReviews?: number
+  maxSellerReviews?: number,
+  atOrBelowMedian = false
 ): Promise<PaginatedPotentialBuys> {
   const params = new URLSearchParams();
   if (status) params.set('status', status);
@@ -200,6 +201,7 @@ export async function getPotentialBuys(
   if (minPrice != null) params.set('minPrice', String(minPrice));
   if (maxPrice != null) params.set('maxPrice', String(maxPrice));
   if (maxSellerReviews != null) params.set('maxSellerReviews', String(maxSellerReviews));
+  if (atOrBelowMedian) params.set('atOrBelowMedian', 'true');
 
   return api.authGet<PaginatedPotentialBuys>(`/admin/potential-buys?${params}`);
 }
@@ -301,7 +303,8 @@ export async function getSweetwaterPotentialBuys(
   search?: string,
   minPrice?: number,
   maxPrice?: number,
-  maxSellerListings?: number
+  maxSellerListings?: number,
+  atOrBelowMedian = false
 ): Promise<PaginatedSweetwaterPotentialBuys> {
   const params = new URLSearchParams();
   if (status) params.set('status', status);
@@ -312,6 +315,7 @@ export async function getSweetwaterPotentialBuys(
   if (minPrice != null) params.set('minPrice', String(minPrice));
   if (maxPrice != null) params.set('maxPrice', String(maxPrice));
   if (maxSellerListings != null) params.set('maxSellerListings', String(maxSellerListings));
+  if (atOrBelowMedian) params.set('atOrBelowMedian', 'true');
 
   return api.authGet<PaginatedSweetwaterPotentialBuys>(`/admin/sweetwater-potential-buys?${params}`);
 }

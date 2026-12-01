@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import Image from 'next/image';
-import { Loader2, ExternalLink, X, Check, RefreshCw, Play, Trash2, Search, Star, MapPin, Truck, Zap, Clock, BadgeCheck, HelpCircle } from 'lucide-react';
+import { Loader2, ExternalLink, X, Check, RefreshCw, Play, Trash2, Search, Star, MapPin, Truck, Zap, Clock, BadgeCheck, HelpCircle, TrendingDown } from 'lucide-react';
 import { getPotentialBuys, getPotentialBuyStats, dismissPotentialBuy, dismissPotentialBuysBulk, dismissAllPotentialBuys, deleteAllPotentialBuys, markPotentialBuyPurchased, runDealFinder, getDealFinderStatus, quickCheckDealFinder, setPotentialBuyProduct } from '@/lib/api';
 import type { ProductTarget } from '@/lib/api';
 import type { PotentialBuy, PotentialBuyStats } from '@/lib/types/potential-buy';
@@ -30,6 +30,7 @@ export function DealFinderTab() {
   const [maxPriceInput, setMaxPriceInput] = useState('');
   const [appliedFilters, setAppliedFilters] = useState<{ search: string; minPrice?: number; maxPrice?: number }>({ search: '' });
   const [smallSellersOnly, setSmallSellersOnly] = useState(false);
+  const [atOrBelowMedianOnly, setAtOrBelowMedianOnly] = useState(false);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [scraperRunning, setScraperRunning] = useState(false);
   const [quickChecking, setQuickChecking] = useState(false);
@@ -66,7 +67,7 @@ export function DealFinderTab() {
     setFetchError(null);
     try {
       const [dealsData, statsData] = await Promise.all([
-        getPotentialBuys(statusFilter, sortBy, page, perPage, appliedFilters.search || undefined, appliedFilters.minPrice, appliedFilters.maxPrice, smallSellersOnly ? SMALL_SELLER_MAX_REVIEWS : undefined),
+        getPotentialBuys(statusFilter, sortBy, page, perPage, appliedFilters.search || undefined, appliedFilters.minPrice, appliedFilters.maxPrice, smallSellersOnly ? SMALL_SELLER_MAX_REVIEWS : undefined, atOrBelowMedianOnly),
         getPotentialBuyStats()
       ]);
       setDeals(dealsData.items);
@@ -93,7 +94,7 @@ export function DealFinderTab() {
   useEffect(() => {
     setCurrentPage(1);
     fetchDeals(1);
-  }, [statusFilter, sortBy, appliedFilters, smallSellersOnly]);
+  }, [statusFilter, sortBy, appliedFilters, smallSellersOnly, atOrBelowMedianOnly]);
 
   // Debounce search/price inputs before applying them as fetch filters
   useEffect(() => {
@@ -281,7 +282,7 @@ export function DealFinderTab() {
     .filter((d): d is string => !!d)
     .sort((a, b) => new Date(b).getTime() - new Date(a).getTime())[0];
 
-  const hasFilters = !!(searchInput || minPriceInput || maxPriceInput || smallSellersOnly);
+  const hasFilters = !!(searchInput || minPriceInput || maxPriceInput || smallSellersOnly || atOrBelowMedianOnly);
 
   return (
     <section className="border border-foreground/15 bg-background">
@@ -432,18 +433,32 @@ export function DealFinderTab() {
               className={`${inputClass} sm:w-24`}
             />
           </div>
-          <button
-            type="button"
-            onClick={() => setSmallSellersOnly(v => !v)}
-            aria-pressed={smallSellersOnly}
-            title={`Hide guitars from sellers with more than ${SMALL_SELLER_MAX_REVIEWS} reviews`}
-            className={`font-btn inline-flex h-10 cursor-pointer items-center justify-center gap-1.5 border px-3 text-[11px] whitespace-nowrap transition-colors focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none ${
-              smallSellersOnly ? 'border-foreground bg-foreground text-background' : 'border-foreground/20 bg-background text-foreground hover:border-foreground'
-            }`}
-          >
-            <Star className="h-3.5 w-3.5" aria-hidden />
-            ≤{SMALL_SELLER_MAX_REVIEWS} reviews
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSmallSellersOnly(v => !v)}
+              aria-pressed={smallSellersOnly}
+              title={`Hide guitars from sellers with more than ${SMALL_SELLER_MAX_REVIEWS} reviews`}
+              className={`font-btn inline-flex h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 border px-3 text-[11px] whitespace-nowrap transition-colors focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none ${
+                smallSellersOnly ? 'border-foreground bg-foreground text-background' : 'border-foreground/20 bg-background text-foreground hover:border-foreground'
+              }`}
+            >
+              <Star className="h-3.5 w-3.5" aria-hidden />
+              ≤{SMALL_SELLER_MAX_REVIEWS} reviews
+            </button>
+            <button
+              type="button"
+              onClick={() => setAtOrBelowMedianOnly(v => !v)}
+              aria-pressed={atOrBelowMedianOnly}
+              title="Hide guitars priced above the sold median, and ones with no trusted median"
+              className={`font-btn inline-flex h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 border px-3 text-[11px] whitespace-nowrap transition-colors focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none ${
+                atOrBelowMedianOnly ? 'border-foreground bg-foreground text-background' : 'border-foreground/20 bg-background text-foreground hover:border-foreground'
+              }`}
+            >
+              <TrendingDown className="h-3.5 w-3.5" aria-hidden />
+              ≤ median
+            </button>
+          </div>
           <div className="flex items-center gap-1.5 sm:col-span-3 lg:col-span-1">
             {view === 'deals' && (
               <select
@@ -481,7 +496,7 @@ export function DealFinderTab() {
             {totalPages > 1 && ` · page ${currentPage} of ${totalPages}`}
             {hasFilters && (
               <button
-                onClick={() => { setSearchInput(''); setMinPriceInput(''); setMaxPriceInput(''); setSmallSellersOnly(false); }}
+                onClick={() => { setSearchInput(''); setMinPriceInput(''); setMaxPriceInput(''); setSmallSellersOnly(false); setAtOrBelowMedianOnly(false); }}
                 className="ml-3 cursor-pointer text-primary underline-offset-2 hover:underline"
               >
                 Clear filters
