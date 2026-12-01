@@ -132,7 +132,7 @@ public class AdminListingsController : ControllerBase
         {
             await _mongoDbService.CreateTransactionAsync(new Transaction
             {
-                Date = now,
+                Date = ShopCalendar.DayOf(now),
                 GuitarName = title,
                 ListingId = id,
                 PurchasePrice = request.PurchasePrice ?? request.Price,

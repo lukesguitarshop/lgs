@@ -707,7 +707,7 @@ public class ScraperService
             {
                 var transaction = new Transaction
                 {
-                    Date = DateTime.UtcNow,
+                    Date = ShopCalendar.Today(),
                     GuitarName = listing.ListingTitle,
                     ListingId = listing.Id,
                     PurchasePrice = listing.Price,

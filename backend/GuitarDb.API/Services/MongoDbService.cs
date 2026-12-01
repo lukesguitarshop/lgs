@@ -3256,6 +3256,7 @@ public class MongoDbService
     /// </summary>
     public async Task MarkListingsSoldInTransactionsAsync(IEnumerable<string> listingIds, DateTime saleDate)
     {
+        saleDate = ShopCalendar.DayOf(saleDate);
         foreach (var listingId in listingIds)
         {
             var listing = await GetMyListingByIdAsync(listingId);
