@@ -29,6 +29,7 @@ import {
   Pencil,
   Phone,
   StickyNote,
+  Wallet,
 } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import {
@@ -341,6 +342,21 @@ export default function OrderDetailPage() {
   // Copy state
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
+  // Which item's finance transaction is being looked up
+  const [openingTxnFor, setOpeningTxnFor] = useState<string | null>(null);
+
+  // Jump to this guitar's transaction in Finances, with the edit dialog open.
+  const openTransaction = async (listingId: string) => {
+    setOpeningTxnFor(listingId);
+    try {
+      const txn = await api.authGet<{ id: string }>(`/admin/transactions/by-listing/${listingId}`);
+      router.push(`/finances?txn=${txn.id}`);
+    } catch {
+      showToast('No finance transaction found for this guitar', 'info');
+      setOpeningTxnFor(null);
+    }
+  };
+
   // Buyer details (account-less orders only: guest checkout, in-person sales)
   const [editingDetails, setEditingDetails] = useState(false);
   const [detailsForm, setDetailsForm] = useState({ buyerName: '', buyerEmail: '', buyerPhone: '', adminNotes: '' });
@@ -508,7 +524,7 @@ export default function OrderDetailPage() {
 
   if (authLoading || loading) {
     return (
-      <div className="container mx-auto px-4 py-8">
+      <div>
         <div className="flex justify-center items-center min-h-[400px]">
           <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
         </div>
@@ -522,7 +538,7 @@ export default function OrderDetailPage() {
 
   if (error || !order) {
     return (
-      <div className="container mx-auto px-4 py-8">
+      <div>
         <div className="max-w-4xl mx-auto">
           <Link href={backUrl}>
             <Button variant="ghost" className="mb-6">
@@ -542,7 +558,7 @@ export default function OrderDetailPage() {
   }
 
   return (
-    <div className="container mx-auto px-4 py-8">
+    <div>
       <div className="max-w-4xl mx-auto">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
@@ -1002,6 +1018,19 @@ export default function OrderDetailPage() {
                       <p className="text-sm text-foreground/60 mt-1">
                         Quantity: {item.quantity}
                       </p>
+                      <button
+                        type="button"
+                        onClick={() => openTransaction(item.listingId)}
+                        disabled={openingTxnFor !== null}
+                        className="mt-2 inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:text-primary/80 disabled:opacity-60"
+                      >
+                        {openingTxnFor === item.listingId ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Wallet className="h-3.5 w-3.5" />
+                        )}
+                        Edit Transaction
+                      </button>
                     </div>
                     <div className="text-right">
                       <p className="font-semibold">

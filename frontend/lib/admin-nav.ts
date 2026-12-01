@@ -78,7 +78,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
       op('listings', 'Listings', Package),
       op('messages', 'Messages', MessageSquare, { badge: 'messages' }),
       op('offers', 'Offers', Tag, { badge: 'offers' }),
-      op('orders', 'Orders', Receipt),
+      op('orders', 'Orders', Receipt, { also: ['/order'] }),
       op('users', 'Users', Users, { also: ['/admin/user'] }),
       op('analytics', 'Analytics', ChartNoAxesColumn),
     ],
@@ -145,6 +145,8 @@ export function isAdminRoute(pathname: string): boolean {
   return (
     pathname === '/admin' ||
     pathname.startsWith('/admin/') ||
+    // A single order: admin-only, and reached from the Orders tab.
+    pathname.startsWith('/order/') ||
     pathname === '/deal-finder' ||
     pathname === '/finances'
   );

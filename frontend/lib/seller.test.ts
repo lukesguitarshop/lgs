@@ -14,6 +14,11 @@ describe('seller portal navigation', () => {
     expect(isAdminRoute('/seller')).toBe(false);
   });
 
+  it('keeps a single order inside the admin portal', () => {
+    expect(isAdminRoute('/order/abc')).toBe(true);
+    expect(isAdminRoute('/orders')).toBe(false);
+  });
+
   it('highlights Listings only on /seller itself', () => {
     expect(isNavItemActive(listings, '/seller', tabs)).toBe(true);
     expect(isNavItemActive(listings, '/seller/messages', tabs)).toBe(false);
