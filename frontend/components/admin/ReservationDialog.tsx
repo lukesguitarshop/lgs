@@ -14,6 +14,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Loader2, AlertTriangle } from 'lucide-react';
 import { UserPicker } from './UserPicker';
+import { toLocalDateInput } from '@/lib/format';
 import { createReservation, updateReservation } from '@/lib/api';
 import {
   defaultExpiryDays,
@@ -33,7 +34,7 @@ interface ReservationDialogProps {
 
 /** Formats a Date for an <input type="date">. */
 function toDateInput(date: Date): string {
-  return date.toISOString().slice(0, 10);
+  return toLocalDateInput(date);
 }
 
 export function ReservationDialog({

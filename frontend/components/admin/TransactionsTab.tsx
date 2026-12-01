@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { toLocalDateInput } from '@/lib/format';
 import { api } from '@/lib/api';
 import { useCachedState } from '@/lib/admin-cache';
 import { Transaction, CreateTransactionRequest } from '@/lib/types/transaction';
@@ -44,7 +45,7 @@ interface TransactionFormData {
 }
 
 const emptyForm: TransactionFormData = {
-  date: new Date().toISOString().split('T')[0],
+  date: toLocalDateInput(),
   guitarName: '',
   transactionType: 'sold',
   purchasePrice: '',
@@ -329,7 +330,7 @@ export default function TransactionsTab() {
     if (txn) {
       openEditDialog(txn);
       if (pendingPresetSold) {
-        const today = new Date().toISOString().split('T')[0];
+        const today = toLocalDateInput();
         setForm((prev) => ({ ...prev, transactionType: 'sold', date: today }));
       }
     }
@@ -373,7 +374,7 @@ export default function TransactionsTab() {
 
   const openAddDialog = () => {
     setEditingTransaction(null);
-    setForm(emptyForm);
+    setForm({ ...emptyForm, date: toLocalDateInput() });
     setDialogOpen(true);
   };
 
@@ -469,7 +470,7 @@ export default function TransactionsTab() {
       const dataRows = rows.slice(1);
       setCsvPreview(dataRows.slice(0, 10));
 
-      const today = new Date().toISOString().split('T')[0];
+      const today = toLocalDateInput();
       const parsed: CreateTransactionRequest[] = dataRows.map((row) => {
         // CSV columns: Guitar, Purchase Price, Sold/Traded, Transaction Type, Trade For, Revenue, Shipping Cost, Profit
         const guitarName = row[0] || '';

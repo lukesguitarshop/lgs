@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Loader2, AlertTriangle } from 'lucide-react';
+import { toLocalDateInput } from '@/lib/format';
 import { cancelReservation, markReservationDepositPaid } from '@/lib/api';
 import {
   CANCELLATION_REASON_OPTIONS,
@@ -203,7 +204,7 @@ export function MarkDepositPaidDialog({
   useEffect(() => {
     if (!isOpen) return;
     setAmount(reservation?.deposit_amount ? String(reservation.deposit_amount) : '');
-    setPaidAt(new Date().toISOString().slice(0, 10));
+    setPaidAt(toLocalDateInput());
     setMethod('');
     setError(null);
   }, [isOpen, reservation]);
