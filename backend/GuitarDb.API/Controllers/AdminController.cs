@@ -289,6 +289,15 @@ public class AdminController : ControllerBase
             listings = slim
                 ? await _mongoDbService.GetAllListingCardsForAdminAsync()
                 : await _mongoDbService.GetAllListingsForAdminAsync();
+
+            // Active listings go newest listed first. scraped_at moves every time the
+            // scraper touches a listing, so it says nothing about when a guitar went up.
+            // Sold listings keep the order the database gave them.
+            listings = listings
+                .Where(l => !l.Disabled)
+                .OrderByDescending(l => l.ListedAt ?? l.ScrapedAt)
+                .Concat(listings.Where(l => l.Disabled))
+                .ToList();
         }
 
         // Reservation state so listing rows can show a badge with type + holder at a glance.
