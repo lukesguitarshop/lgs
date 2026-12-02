@@ -195,7 +195,7 @@ export function OfferLine({ deal, shipping, noOffers = false }: {
 
 /**
  * "Sold history" toggle and panel: the matched product, a monthly price chart, recent
- * sales, and a field to set or fix the product by pasting a reverb.com/p/... link.
+ * sales, and, when nothing matched, a field to set the product by pasting a reverb.com/p/... link.
  */
 export function SoldHistory({ deal, onSetProduct, joined = false }: {
   deal: SoldPricedDeal;
@@ -291,7 +291,7 @@ export function SoldHistory({ deal, onSetProduct, joined = false }: {
 
   return (
     <div className={`border-y border-foreground/15 ${joined ? '' : 'mt-3'}`}>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pr-3">
+      <div className={`flex flex-wrap items-center gap-x-4 gap-y-1 ${canConfirm || !deal.productId ? 'pr-3' : ''}`}>
         {deal.productId ? (
           <button onClick={() => setOpen(o => !o)} aria-expanded={open} className={accordionRow}>
             Sold history
@@ -311,13 +311,15 @@ export function SoldHistory({ deal, onSetProduct, joined = false }: {
             Right product
           </button>
         )}
-        <button
-          onClick={() => { setEditing(e => !e); setSaveError(null); }}
-          className="label-mono-sm inline-flex cursor-pointer items-center gap-1 text-muted-foreground transition-colors hover:text-primary"
-        >
-          <Link2 className="h-3.5 w-3.5" aria-hidden />
-          {deal.productId ? 'Wrong product?' : 'Set product'}
-        </button>
+        {!deal.productId && (
+          <button
+            onClick={() => { setEditing(e => !e); setSaveError(null); }}
+            className="label-mono-sm inline-flex cursor-pointer items-center gap-1 text-muted-foreground transition-colors hover:text-primary"
+          >
+            <Link2 className="h-3.5 w-3.5" aria-hidden />
+            Set product
+          </button>
+        )}
       </div>
 
       {saveError && !editing && <p className="mb-2 px-3 text-[13px] text-primary">{saveError}</p>}
