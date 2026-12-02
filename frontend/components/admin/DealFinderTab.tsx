@@ -637,6 +637,14 @@ function DealRow({ deal, missedView, busy, onPurchased, onDismiss, onSetProduct,
     setOfferOpen(o => !o);
   };
 
+  /** Moves the offer 1% up or down, to a whole dollar and by at least $1, staying under asking. */
+  const nudgeOffer = (direction: 1 | -1) => {
+    if (!Number.isFinite(offerAmount) || offerAmount <= 0) return;
+    const step = Math.max(1, Math.round(offerAmount * 0.01));
+    const next = Math.round(offerAmount) + direction * step;
+    setOfferInput(String(Math.min(Math.max(next, 1), Math.ceil(deal.price) - 1)));
+  };
+
   const sendOffer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!offerValid || sending) return;
@@ -864,6 +872,12 @@ function DealRow({ deal, missedView, busy, onPurchased, onDismiss, onSetProduct,
                   autoFocus
                   className={`${inputClass} !h-9 !w-28 tabular-nums`}
                 />
+                <button type="button" onClick={() => nudgeOffer(-1)} disabled={sending || !(offerAmount > 1)} className={`${ghostBtn} tabular-nums`} aria-label="Lower the offer by 1%">
+                  -1%
+                </button>
+                <button type="button" onClick={() => nudgeOffer(1)} disabled={sending || !(offerAmount > 0) || offerAmount >= Math.ceil(deal.price) - 1} className={`${ghostBtn} tabular-nums`} aria-label="Raise the offer by 1%">
+                  +1%
+                </button>
                 <button
                   type="submit"
                   disabled={!offerValid || sending}
