@@ -52,6 +52,9 @@ export interface PotentialBuy {
   listingCreatedAt?: string;
   dismissed: boolean;
   purchased: boolean;
+  /** The offer sent to the seller from the deal finder, and when. */
+  offeredPrice?: number;
+  offeredAt?: string;
   soldAt?: string;
   missedDeal?: boolean;
   wasInDeals?: boolean;

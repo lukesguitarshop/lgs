@@ -11,10 +11,14 @@ import { RepairFlag } from './SoldHistory';
 // reverb.com swaps a sold listing's page for "That listing sold", so the sold-history
 // table shows the listing here instead: photos, what it was listed at, and the description.
 
+// With no soldFor it previews a live listing on a deal card, so Reverb needn't be opened:
+// the card already shows the title, price and seller, so only photos, details and the
+// whole description appear.
+
 // Sold listings don't change - keep what's been loaded for the rest of the visit
 const cache = new Map<string, ReverbListingPreview>();
 
-export function SoldListingPreview({ listingId, soldFor }: { listingId: string; soldFor: number }) {
+export function SoldListingPreview({ listingId, soldFor }: { listingId: string; soldFor?: number }) {
   const [listing, setListing] = useState<ReverbListingPreview | null>(cache.get(listingId) ?? null);
   const [error, setError] = useState<string | null>(null);
   const [showFullDescription, setShowFullDescription] = useState(false);
@@ -42,7 +46,8 @@ export function SoldListingPreview({ listingId, soldFor }: { listingId: string; 
 
   const description = listing.description ? htmlToPlainText(listing.description) : '';
   const details = [listing.condition, listing.year, listing.finish].filter(Boolean).join(' · ');
-  const tookOffer = listing.listedPrice != null && Math.round(listing.listedPrice) !== Math.round(soldFor);
+  const live = soldFor == null;
+  const tookOffer = !live && listing.listedPrice != null && Math.round(listing.listedPrice) !== Math.round(soldFor);
 
   return (
     <div className="py-3">
@@ -59,29 +64,40 @@ export function SoldListingPreview({ listingId, soldFor }: { listingId: string; 
             >
               {/* Reverb CDN thumbnails; plain img so a long strip doesn't go through the image optimizer */}
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={photo.thumb} alt="" loading="lazy" className="h-24 w-24 object-cover sm:h-28 sm:w-28" />
+              <img src={photo.thumb} alt="" loading="lazy" className={live ? 'h-40 w-40 object-cover sm:h-52 sm:w-52' : 'h-24 w-24 object-cover sm:h-28 sm:w-28'} />
             </a>
           ))}
         </div>
       )}
 
-      <p className="mt-1 text-[14px] font-semibold text-foreground">{listing.title}</p>
-      <p className="mt-0.5 text-[13px] text-foreground/80">
-        Sold for <span className="font-medium text-foreground">{formatPrice(soldFor, listing.currency)}</span>
-        {tookOffer && listing.listedPrice != null && (
-          <span className="text-muted-foreground"> · listed at {formatPrice(listing.listedPrice, listing.currency)}</span>
-        )}
-        {details && <span className="text-muted-foreground"> · {details}</span>}
-      </p>
-      {listing.sellerName && <p className="label-mono-sm mt-1 text-muted-foreground">Sold by {listing.sellerName}</p>}
-      <RepairFlag note={listing.repairNote} />
+      {live ? (
+        <>
+          {details && <p className="mt-1 text-[13px] text-foreground/80">{details}</p>}
+          {listing.state !== 'live' && (
+            <p className="mt-1 text-[13px] font-medium text-primary">No longer for sale on Reverb ({listing.state})</p>
+          )}
+        </>
+      ) : (
+        <>
+          <p className="mt-1 text-[14px] font-semibold text-foreground">{listing.title}</p>
+          <p className="mt-0.5 text-[13px] text-foreground/80">
+            Sold for <span className="font-medium text-foreground">{formatPrice(soldFor ?? 0, listing.currency)}</span>
+            {tookOffer && listing.listedPrice != null && (
+              <span className="text-muted-foreground"> · listed at {formatPrice(listing.listedPrice, listing.currency)}</span>
+            )}
+            {details && <span className="text-muted-foreground"> · {details}</span>}
+          </p>
+          {listing.sellerName && <p className="label-mono-sm mt-1 text-muted-foreground">Sold by {listing.sellerName}</p>}
+          <RepairFlag note={listing.repairNote} />
+        </>
+      )}
 
       {description && (
         <div className="mt-2">
-          <p className={`whitespace-pre-line text-[13px] leading-relaxed text-foreground/80 ${showFullDescription ? '' : 'line-clamp-5'}`}>
+          <p className={`whitespace-pre-line text-[13px] leading-relaxed text-foreground/80 ${live || showFullDescription ? '' : 'line-clamp-5'}`}>
             {description}
           </p>
-          {description.length > 300 && (
+          {!live && description.length > 300 && (
             <button
               onClick={() => setShowFullDescription(v => !v)}
               className="label-mono-sm mt-1 cursor-pointer text-muted-foreground hover:text-foreground"

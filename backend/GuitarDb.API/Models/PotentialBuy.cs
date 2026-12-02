@@ -169,6 +169,14 @@ public class PotentialBuy : ISoldPriced
     [BsonElement("purchased")]
     public bool Purchased { get; set; } = false;
 
+    /// <summary>The offer sent to the seller from the deal finder, in the listing's currency.</summary>
+    [BsonElement("offered_price")]
+    public decimal? OfferedPrice { get; set; }
+
+    [BsonElement("offered_at")]
+    [BsonDateTimeOptions(Kind = DateTimeKind.Utc)]
+    public DateTime? OfferedAt { get; set; }
+
     /// <summary>When a quick check first saw Reverb mark the listing sold (ended/removed never counts).</summary>
     [BsonElement("sold_at")]
     [BsonDateTimeOptions(Kind = DateTimeKind.Utc)]

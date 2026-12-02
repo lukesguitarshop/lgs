@@ -2,13 +2,15 @@
 
 import { useState, useEffect, useRef } from 'react';
 import Image from 'next/image';
-import { Loader2, ExternalLink, X, Check, RefreshCw, Play, Trash2, Search, Star, MapPin, Truck, Zap, Clock, BadgeCheck, HelpCircle, TrendingDown } from 'lucide-react';
-import { getPotentialBuys, getPotentialBuyStats, dismissPotentialBuy, dismissPotentialBuysBulk, dismissAllPotentialBuys, deleteAllPotentialBuys, markPotentialBuyPurchased, runDealFinder, getDealFinderStatus, quickCheckDealFinder, setPotentialBuyProduct } from '@/lib/api';
+import { Loader2, ExternalLink, X, Check, RefreshCw, Play, Trash2, Search, Star, MapPin, Truck, Zap, Clock, BadgeCheck, HelpCircle, TrendingDown, Copy, Send, ChevronDown } from 'lucide-react';
+import { getPotentialBuys, getPotentialBuyStats, dismissPotentialBuy, dismissPotentialBuysBulk, dismissAllPotentialBuys, deleteAllPotentialBuys, markPotentialBuyPurchased, runDealFinder, getDealFinderStatus, quickCheckDealFinder, setPotentialBuyProduct, sendPotentialBuyOffer } from '@/lib/api';
 import type { ProductTarget } from '@/lib/api';
 import type { PotentialBuy, PotentialBuyStats } from '@/lib/types/potential-buy';
 import { MedianBadge, OfferLine, RepairFlag, SoldHistory, SoldPriceLine } from './SoldHistory';
 import { formatPrice, formatDate, timeAgo, inputClass, selectClass, ghostBtn, StatCell, ViewTabs, ListSkeleton, PageNav } from './deal-finder-shared';
+import { SoldListingPreview } from './SoldListingPreview';
 import { appLink } from '@/lib/app-links';
+import { suggestOffer } from '@/lib/offer';
 
 const minutesBetween = (from: string, to: string) =>
   Math.max(1, Math.round((new Date(to).getTime() - new Date(from).getTime()) / 60000));
@@ -187,6 +189,10 @@ export function DealFinderTab() {
   const handleSetProduct = async (id: string, target: ProductTarget) => {
     const updated = await setPotentialBuyProduct(id, target);
     setDeals(prev => prev.map(d => (d.id === id ? updated : d)));
+  };
+
+  const handleOfferSent = (id: string, offeredPrice: number, offeredAt: string) => {
+    setDeals(prev => prev.map(d => (d.id === id ? { ...d, offeredPrice, offeredAt } : d)));
   };
 
   const handleDismiss = async (id: string) => {
@@ -563,6 +569,7 @@ export function DealFinderTab() {
                   onPurchased={() => handleMarkPurchased(deal.id)}
                   onDismiss={() => handleDismiss(deal.id)}
                   onSetProduct={(target) => handleSetProduct(deal.id, target)}
+                  onOfferSent={(price, at) => handleOfferSent(deal.id, price, at)}
                 />
               ))}
             </ul>
@@ -587,14 +594,65 @@ export function DealFinderTab() {
   );
 }
 
-function DealRow({ deal, missedView, busy, onPurchased, onDismiss, onSetProduct }: {
+function DealRow({ deal, missedView, busy, onPurchased, onDismiss, onSetProduct, onOfferSent }: {
   deal: PotentialBuy;
   missedView: boolean;
   busy: boolean;
   onPurchased: () => void;
   onDismiss: () => void;
   onSetProduct: (target: ProductTarget) => Promise<void>;
+  onOfferSent: (offeredPrice: number, offeredAt: string) => void;
 }) {
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [offerOpen, setOfferOpen] = useState(false);
+  const [offerInput, setOfferInput] = useState('');
+  const [sending, setSending] = useState(false);
+  const [offerError, setOfferError] = useState<string | null>(null);
+
+  // Same suggestion the Offer line shows; only a price below asking is worth offering
+  const suggestion = !deal.noOffers && deal.priceReliable && deal.soldMedian != null
+    ? suggestOffer({ price: deal.price, shipping: deal.shippingPrice, median: deal.soldMedian })
+    : null;
+  const suggestedOffer = suggestion?.kind === 'offer' ? suggestion.offer : null;
+  const canOffer = !missedView && !deal.noOffers;
+  const offerAmount = parseFloat(offerInput);
+  const offerValid = Number.isFinite(offerAmount) && offerAmount > 0 && offerAmount < deal.price;
+
+  // Reverb has no link that opens its offer box with a price in it, so the price rides
+  // along on the clipboard: the link opens the listing, ready to paste into Make an Offer.
+  const copyOffer = () => {
+    if (suggestedOffer == null) return;
+    navigator.clipboard?.writeText(String(suggestedOffer))
+      .then(() => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      })
+      .catch(() => {});
+  };
+
+  const toggleOffer = () => {
+    setOfferError(null);
+    if (!offerOpen) setOfferInput(suggestedOffer != null ? String(suggestedOffer) : '');
+    setOfferOpen(o => !o);
+  };
+
+  const sendOffer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!offerValid || sending) return;
+    setSending(true);
+    setOfferError(null);
+    try {
+      const result = await sendPotentialBuyOffer(deal.id, offerAmount);
+      onOfferSent(result.offeredPrice, result.offeredAt);
+      setOfferOpen(false);
+    } catch (err) {
+      setOfferError((err as { message?: string })?.message ?? 'The offer was not sent');
+    } finally {
+      setSending(false);
+    }
+  };
+
   const total = deal.totalPrice ?? deal.price;
   // Below (positive) or above (negative) the sold median - shown for every trusted price
   const discount = deal.hasPriceGuide && deal.discountPercent != null ? deal.discountPercent : null;
@@ -678,6 +736,13 @@ function DealRow({ deal, missedView, busy, onPurchased, onDismiss, onSetProduct 
           {/* Sold price + condition */}
           <SoldPriceLine deal={deal} />
           <OfferLine deal={deal} shipping={deal.shippingPrice} noOffers={deal.noOffers} />
+          {deal.offeredPrice != null && (
+            <p className="mt-1.5 flex items-center gap-1.5 text-[13px] font-medium text-emerald-800">
+              <Check className="h-3.5 w-3.5" aria-hidden />
+              Offered {formatPrice(deal.offeredPrice, deal.currency)}
+              {deal.offeredAt && <span className="font-normal text-muted-foreground">· {timeAgo(deal.offeredAt)}</span>}
+            </p>
+          )}
 
           {/* Seller */}
           {deal.sellerName && (
@@ -738,7 +803,7 @@ function DealRow({ deal, missedView, busy, onPurchased, onDismiss, onSetProduct 
         </div>
 
           {/* Actions - full width under the card on phones, under the details from sm up */}
-          <div className="col-span-2 flex items-center gap-1.5 pt-3 sm:col-span-1 sm:col-start-2 [&>*]:flex-1 sm:[&>*]:flex-none [&>*]:justify-center">
+          <div className="col-span-2 flex flex-wrap items-center gap-1.5 pt-3 sm:col-span-1 sm:col-start-2 [&>*]:flex-1 sm:[&>*]:flex-none [&>*]:justify-center">
             {deal.reverbLink && (
               <a
                 href={appLink(deal.reverbLink)}
@@ -749,6 +814,25 @@ function DealRow({ deal, missedView, busy, onPurchased, onDismiss, onSetProduct 
                 <ExternalLink className="h-3.5 w-3.5" />
                 Reverb
               </a>
+            )}
+            {canOffer && deal.reverbLink && suggestedOffer != null && (
+              <a
+                href={appLink(deal.reverbLink)}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={copyOffer}
+                title={`Copies ${suggestedOffer} and opens the listing - click Make an Offer there and paste`}
+                className={ghostBtn}
+              >
+                {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                {copied ? 'Copied' : 'Copy offer'}
+              </a>
+            )}
+            {canOffer && (
+              <button onClick={toggleOffer} aria-expanded={offerOpen} className={ghostBtn}>
+                <Send className="h-3.5 w-3.5" />
+                Send offer
+              </button>
             )}
             {!missedView && (
               <>
@@ -762,6 +846,60 @@ function DealRow({ deal, missedView, busy, onPurchased, onDismiss, onSetProduct 
                 </button>
               </>
             )}
+          </div>
+
+          {/* Send an offer without opening Reverb */}
+          {offerOpen && (
+            <form onSubmit={sendOffer} className="col-span-2 mt-3 border border-foreground/15 p-3 sm:col-span-1 sm:col-start-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <label htmlFor={`offer-${deal.id}`} className="label-mono-sm text-foreground/80">Your offer</label>
+                <input
+                  id={`offer-${deal.id}`}
+                  type="number"
+                  inputMode="decimal"
+                  min={1}
+                  step="any"
+                  value={offerInput}
+                  onChange={e => setOfferInput(e.target.value)}
+                  autoFocus
+                  className={`${inputClass} !h-9 !w-28 tabular-nums`}
+                />
+                <button
+                  type="submit"
+                  disabled={!offerValid || sending}
+                  className="font-btn inline-flex h-9 cursor-pointer items-center gap-1.5 bg-primary px-3 text-[11px] text-primary-foreground transition-colors hover:bg-primary/85 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {sending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                  {offerValid ? `Send ${formatPrice(offerAmount, deal.currency)} offer` : 'Send offer'}
+                </button>
+                <button type="button" onClick={() => setOfferOpen(false)} disabled={sending} className={ghostBtn}>
+                  Cancel
+                </button>
+              </div>
+              <p className="mt-2 text-[12px] leading-snug text-muted-foreground">
+                Sends a real offer from the shop&apos;s Reverb account - if the seller accepts, you&apos;ve agreed to buy.
+                {' '}Asking {formatPrice(deal.price, deal.currency)}
+                {suggestion && suggestion.kind !== 'none' && <> · most to offer {formatPrice(Math.min(suggestion.maxOffer, deal.price), deal.currency)}</>}
+                {deal.offeredPrice != null && <> · already offered {formatPrice(deal.offeredPrice, deal.currency)}</>}
+              </p>
+              {offerInput !== '' && !offerValid && (
+                <p className="mt-1 text-[12px] text-primary">Enter an offer under the asking price.</p>
+              )}
+              {offerError && <p className="mt-1 text-[13px] text-primary" role="alert">{offerError}</p>}
+            </form>
+          )}
+
+          {/* The listing's photos and description, so Reverb needn't be opened */}
+          <div className="col-span-2 pt-3 sm:col-span-1 sm:col-start-2">
+            <button
+              onClick={() => setDetailsOpen(o => !o)}
+              aria-expanded={detailsOpen}
+              className="label-mono-sm inline-flex cursor-pointer items-center gap-1 text-foreground/80 transition-colors hover:text-foreground"
+            >
+              Photos &amp; description
+              <ChevronDown className={`h-3.5 w-3.5 transition-transform ${detailsOpen ? 'rotate-180' : ''}`} aria-hidden />
+            </button>
+            {detailsOpen && <SoldListingPreview listingId={String(deal.reverbListingId)} />}
           </div>
 
           {/* Sold history - under the details, full width on phones */}

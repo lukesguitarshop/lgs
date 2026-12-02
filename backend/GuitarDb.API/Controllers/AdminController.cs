@@ -1421,6 +1421,43 @@ public class AdminController : ControllerBase
         return Ok(buy);
     }
 
+    public class SendOfferRequest
+    {
+        /// <summary>The offer for the guitar, before shipping and tax, in the listing's currency.</summary>
+        public decimal Price { get; set; }
+    }
+
+    /// <summary>
+    /// Send an offer on a Reverb deal-finder listing from the shop's Reverb account. A real
+    /// offer: the seller can accept it, and that commits the shop to buying.
+    /// </summary>
+    [HttpPost("potential-buys/{id}/offer")]
+    public async Task<IActionResult> SendPotentialBuyOffer(string id, [FromBody] SendOfferRequest request, [FromServices] ReverbDealFinderClient reverb, CancellationToken ct = default)
+    {
+        var buy = await _mongoDbService.GetPotentialBuyByIdAsync(id, ct);
+        if (buy == null) return NotFound();
+
+        if (buy.NoOffers) return BadRequest(new { error = "This seller doesn't take offers" });
+        if (buy.SoldAt != null) return BadRequest(new { error = "This listing has sold" });
+        if (request.Price <= 0) return BadRequest(new { error = "Enter an offer above $0" });
+        if (request.Price >= buy.Price) return BadRequest(new { error = "The offer has to be under the asking price" });
+
+        var price = Math.Round(request.Price, 2);
+        var (sent, status, error) = await reverb.MakeOfferAsync(buy.ReverbListingId, price, buy.Currency, ct);
+        if (!sent)
+        {
+            var message = status is 401 or 403
+                ? $"Reverb refused the shop's API key ({error ?? $"HTTP {status}"}). The key needs the write_offers scope."
+                : error != null ? $"Reverb turned the offer down: {error}" : "Couldn't reach Reverb - the offer was not sent";
+            return StatusCode(502, new { error = message });
+        }
+
+        var now = DateTime.UtcNow;
+        await _mongoDbService.SetPotentialBuyOfferAsync(id, price, now, ct);
+        _logger.LogInformation("Sent a {Price} {Currency} offer on Reverb listing {ListingId}", price, buy.Currency, buy.ReverbListingId);
+        return Ok(new { offeredPrice = price, offeredAt = now });
+    }
+
     /// <summary>Same as <see cref="SetPotentialBuyProduct"/> for a Sweetwater listing.</summary>
     [HttpPost("sweetwater-potential-buys/{id}/product")]
     public async Task<IActionResult> SetSweetwaterPotentialBuyProduct(string id, [FromBody] SetProductRequest request, CancellationToken ct = default)

@@ -280,6 +280,56 @@ public class ReverbDealFinderClient
     }
 
     /// <summary>
+    /// Sends a buyer's offer on a listing from the account the API key belongs to (the key
+    /// needs the write_offers scope). An accepted offer is a commitment to buy. Error is
+    /// Reverb's own message when it turns the offer down, null when the offer went through.
+    /// </summary>
+    public async Task<(bool Sent, int Status, string? Error)> MakeOfferAsync(long listingId, decimal price, string currency, CancellationToken cancellationToken = default)
+    {
+        var body = JsonSerializer.Serialize(new
+        {
+            price = new { amount = price.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture), currency }
+        });
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{BaseUrl}/listings/{listingId}/offer")
+        {
+            Content = new StringContent(body, System.Text.Encoding.UTF8, "application/hal+json")
+        };
+
+        try
+        {
+            var response = await _httpClient.SendAsync(request, cancellationToken);
+            if (response.IsSuccessStatusCode) return (true, (int)response.StatusCode, null);
+
+            var content = await response.Content.ReadAsStringAsync(cancellationToken);
+            _logger.LogWarning("Offer on listing {Id} returned HTTP {Status}: {Body}", listingId, (int)response.StatusCode, content);
+            return (false, (int)response.StatusCode, ReadErrorMessage(content));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Offer on listing {Id} failed", listingId);
+            return (false, 0, null);
+        }
+    }
+
+    /// <summary>The "message" of a Reverb error body, or null when it has none.</summary>
+    public static string? ReadErrorMessage(string content)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(content);
+            return doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("message", out var message)
+                && message.ValueKind == JsonValueKind.String
+                ? message.GetString()
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// A listing's current Reverb state slug ("live", "sold", "ended"), "deleted" when
     /// Reverb no longer has it, or null when the lookup itself failed.
     /// </summary>

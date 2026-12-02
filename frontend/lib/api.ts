@@ -249,6 +249,11 @@ export async function setPotentialBuyProduct(id: string, target: ProductTarget):
   return api.authPost<PotentialBuy>(`/admin/potential-buys/${id}/product`, target);
 }
 
+/** Send a real offer on a Reverb listing from the shop's Reverb account. */
+export async function sendPotentialBuyOffer(id: string, price: number): Promise<{ offeredPrice: number; offeredAt: string }> {
+  return api.authPost<{ offeredPrice: number; offeredAt: string }>(`/admin/potential-buys/${id}/offer`, { price });
+}
+
 export async function deleteAllPotentialBuys(): Promise<{ success: boolean; message: string; deleted: number }> {
   return api.authPost<{ success: boolean; message: string; deleted: number }>('/admin/potential-buys/cleanup?deleteAll=true');
 }

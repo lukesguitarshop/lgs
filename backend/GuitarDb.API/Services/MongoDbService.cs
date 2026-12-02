@@ -2565,6 +2565,15 @@ public class MongoDbService
         return result.ModifiedCount > 0;
     }
 
+    /// <summary>Records the offer sent to the seller from the deal finder.</summary>
+    public async Task SetPotentialBuyOfferAsync(string id, decimal price, DateTime at, CancellationToken ct = default)
+    {
+        var update = Builders<PotentialBuy>.Update
+            .Set(x => x.OfferedPrice, price)
+            .Set(x => x.OfferedAt, at);
+        await _potentialBuysCollection.UpdateOneAsync(x => x.Id == id, update, cancellationToken: ct);
+    }
+
     public async Task<bool> DeletePotentialBuyAsync(string id, CancellationToken ct = default)
     {
         var result = await _potentialBuysCollection.DeleteOneAsync(x => x.Id == id, ct);
@@ -2666,6 +2675,8 @@ public class MongoDbService
             potentialBuy.FirstSeenAt = existing.FirstSeenAt;
             potentialBuy.Dismissed = existing.Dismissed;
             potentialBuy.Purchased = existing.Purchased;
+            potentialBuy.OfferedPrice = existing.OfferedPrice;
+            potentialBuy.OfferedAt = existing.OfferedAt;
             // Records saved here come from Reverb search results, which only list live
             // guitars - so one we marked sold is back for sale (the sale fell through:
             // canceled order, unpaid offer). Drop the sold/missed state rather than
