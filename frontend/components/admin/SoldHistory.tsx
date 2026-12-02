@@ -8,7 +8,7 @@ import type { ProductTarget } from '@/lib/api';
 import { BUY_TAX_RATE, MIN_PROFIT, SELL_FEE_RATE, SELL_SHIPPING, TARGET_PROFIT, suggestOffer } from '@/lib/offer';
 import { monthlyAverages, salesWithin, unreliableLabel } from '@/lib/sold-history';
 import type { MatchSource, ProductPrice, UnreliableReason } from '@/lib/types/product-price';
-import { formatPrice, ghostBtn, inputClass } from './deal-finder-shared';
+import { accordionRow, formatPrice, ghostBtn, inputClass } from './deal-finder-shared';
 import { SoldListingPreview } from './SoldListingPreview';
 import { appLink } from '@/lib/app-links';
 
@@ -197,8 +197,10 @@ export function OfferLine({ deal, shipping, noOffers = false }: {
  * "Sold history" toggle and panel: the matched product, a monthly price chart, recent
  * sales, and a field to set or fix the product by pasting a reverb.com/p/... link.
  */
-export function SoldHistory({ deal, onSetProduct }: {
+export function SoldHistory({ deal, onSetProduct, joined = false }: {
   deal: SoldPricedDeal;
+  /** Sits directly under another dropdown row, so the two stack with no gap. */
+  joined?: boolean;
   /** Saves a pasted product link or confirms the current match; rejects with an { message } error the panel shows. */
   onSetProduct: (target: ProductTarget) => Promise<void>;
 }) {
@@ -288,19 +290,15 @@ export function SoldHistory({ deal, onSetProduct }: {
   const hasChartData = points.some(p => p.average != null);
 
   return (
-    <div className="pt-2">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+    <div className={`border-y border-foreground/15 ${joined ? '' : 'mt-3'}`}>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pr-3">
         {deal.productId ? (
-          <button
-            onClick={() => setOpen(o => !o)}
-            aria-expanded={open}
-            className="label-mono-sm inline-flex cursor-pointer items-center gap-1 text-foreground/80 transition-colors hover:text-foreground"
-          >
+          <button onClick={() => setOpen(o => !o)} aria-expanded={open} className={accordionRow}>
             Sold history
-            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden />
+            <ChevronDown className={`h-4 w-4 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden />
           </button>
         ) : (
-          <span className="label-mono-sm text-muted-foreground">No product match</span>
+          <span className="label-mono-sm flex min-h-11 flex-1 items-center px-3 text-muted-foreground">No product match</span>
         )}
         {canConfirm && (
           <button
@@ -322,10 +320,10 @@ export function SoldHistory({ deal, onSetProduct }: {
         </button>
       </div>
 
-      {saveError && !editing && <p className="mt-1 text-[13px] text-primary">{saveError}</p>}
+      {saveError && !editing && <p className="mb-2 px-3 text-[13px] text-primary">{saveError}</p>}
 
       {editing && (
-        <div className="mt-2 border border-foreground/15 p-3">
+        <div className="mb-3 border border-foreground/15 p-3">
           <label className="label-mono-sm mb-1.5 block text-muted-foreground" htmlFor={`product-url-${deal.productId ?? 'none'}`}>
             Paste the Reverb product page (reverb.com/p/...) - future listings with this model name match it too
           </label>
@@ -358,7 +356,7 @@ export function SoldHistory({ deal, onSetProduct }: {
       )}
 
       {open && deal.productId && (
-        <div className="mt-2 border border-foreground/15 p-3 sm:p-4">
+        <div className="mb-3 border border-foreground/15 p-3 sm:p-4">
           {loading ? (
             <div className="flex items-center gap-2 py-6 text-[13px] text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" /> Loading sold history...

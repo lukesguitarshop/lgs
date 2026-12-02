@@ -7,7 +7,7 @@ import { getPotentialBuys, getPotentialBuyStats, dismissPotentialBuy, dismissPot
 import type { ProductTarget } from '@/lib/api';
 import type { PotentialBuy, PotentialBuyStats } from '@/lib/types/potential-buy';
 import { MedianBadge, OfferLine, RepairFlag, SoldHistory, SoldPriceLine } from './SoldHistory';
-import { formatPrice, formatDate, timeAgo, inputClass, selectClass, ghostBtn, StatCell, ViewTabs, ListSkeleton, PageNav } from './deal-finder-shared';
+import { formatPrice, formatDate, timeAgo, inputClass, selectClass, ghostBtn, accordionRow, StatCell, ViewTabs, ListSkeleton, PageNav } from './deal-finder-shared';
 import { SoldListingPreview } from './SoldListingPreview';
 import { appLink } from '@/lib/app-links';
 import { suggestOffer } from '@/lib/offer';
@@ -890,21 +890,17 @@ function DealRow({ deal, missedView, busy, onPurchased, onDismiss, onSetProduct,
           )}
 
           {/* The listing's photos and description, so Reverb needn't be opened */}
-          <div className="col-span-2 pt-3 sm:col-span-1 sm:col-start-2">
-            <button
-              onClick={() => setDetailsOpen(o => !o)}
-              aria-expanded={detailsOpen}
-              className="label-mono-sm inline-flex cursor-pointer items-center gap-1 text-foreground/80 transition-colors hover:text-foreground"
-            >
+          <div className="col-span-2 mt-3 border-t border-foreground/15 sm:col-span-1 sm:col-start-2">
+            <button onClick={() => setDetailsOpen(o => !o)} aria-expanded={detailsOpen} className={`${accordionRow} w-full`}>
               Photos &amp; description
-              <ChevronDown className={`h-3.5 w-3.5 transition-transform ${detailsOpen ? 'rotate-180' : ''}`} aria-hidden />
+              <ChevronDown className={`h-4 w-4 transition-transform ${detailsOpen ? 'rotate-180' : ''}`} aria-hidden />
             </button>
             {detailsOpen && <SoldListingPreview listingId={String(deal.reverbListingId)} />}
           </div>
 
           {/* Sold history - under the details, full width on phones */}
           <div className="col-span-2 sm:col-span-1 sm:col-start-2">
-            <SoldHistory deal={deal} onSetProduct={onSetProduct} />
+            <SoldHistory deal={deal} onSetProduct={onSetProduct} joined />
           </div>
       </div>
     </li>

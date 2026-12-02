@@ -37,6 +37,9 @@ export const inputClass =
   'h-10 w-full border border-foreground/20 bg-background px-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:border-foreground focus-visible:outline-none';
 export const selectClass =
   'h-10 cursor-pointer border border-foreground/20 bg-background px-2.5 text-sm text-foreground focus-visible:border-foreground focus-visible:outline-none';
+/** Full-width, easy-to-hit header of a card's dropdown section (photos, sold history). */
+export const accordionRow =
+  'label-mono-sm flex min-h-11 flex-1 cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left text-foreground transition-colors hover:bg-foreground/5 focus-visible:bg-foreground/5 focus-visible:outline-none';
 export const ghostBtn =
   'font-btn inline-flex h-9 cursor-pointer items-center gap-1.5 border border-foreground/20 bg-background px-3 text-[11px] text-foreground transition-colors hover:border-foreground disabled:cursor-not-allowed disabled:opacity-50 focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none';
 

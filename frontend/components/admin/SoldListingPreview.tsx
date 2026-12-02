@@ -7,6 +7,7 @@ import { htmlToPlainText } from '@/lib/html-text';
 import type { ReverbListingPreview } from '@/lib/types/product-price';
 import { formatPrice } from './deal-finder-shared';
 import { RepairFlag } from './SoldHistory';
+import { ImageLightbox } from '@/components/ImageLightbox';
 
 // reverb.com swaps a sold listing's page for "That listing sold", so the sold-history
 // table shows the listing here instead: photos, what it was listed at, and the description.
@@ -22,6 +23,7 @@ export function SoldListingPreview({ listingId, soldFor }: { listingId: string; 
   const [listing, setListing] = useState<ReverbListingPreview | null>(cache.get(listingId) ?? null);
   const [error, setError] = useState<string | null>(null);
   const [showFullDescription, setShowFullDescription] = useState(false);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   useEffect(() => {
     if (cache.has(listingId)) return;
@@ -54,21 +56,27 @@ export function SoldListingPreview({ listingId, soldFor }: { listingId: string; 
       {listing.photos.length > 0 && (
         <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-2">
           {listing.photos.map((photo, i) => (
-            <a
+            <button
               key={photo.thumb}
-              href={photo.full ?? photo.thumb}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="block flex-shrink-0 border border-foreground/15"
+              type="button"
+              onClick={() => setLightboxIndex(i)}
+              className="block flex-shrink-0 cursor-zoom-in border border-foreground/15 transition-colors hover:border-foreground"
               aria-label={`Photo ${i + 1} of ${listing.photos.length}, full size`}
             >
               {/* Reverb CDN thumbnails; plain img so a long strip doesn't go through the image optimizer */}
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={photo.thumb} alt="" loading="lazy" className={live ? 'h-40 w-40 object-cover sm:h-52 sm:w-52' : 'h-24 w-24 object-cover sm:h-28 sm:w-28'} />
-            </a>
+            </button>
           ))}
         </div>
       )}
+      <ImageLightbox
+        images={listing.photos.map(photo => photo.full ?? photo.thumb)}
+        index={lightboxIndex}
+        onClose={() => setLightboxIndex(null)}
+        onIndexChange={setLightboxIndex}
+        alt={listing.title}
+      />
 
       {live ? (
         <>
