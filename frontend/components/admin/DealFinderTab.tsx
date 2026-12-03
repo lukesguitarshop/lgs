@@ -199,13 +199,14 @@ export function DealFinderTab() {
   };
 
   // Reverb took the offer: flash the banner, and on a list you work through the card is
-  // done with, so it's dismissed. If the dismiss fails the card stays, marked as offered.
+  // done with, so it's dismissed after a short pause. If the dismiss fails the card stays, marked as offered.
   const handleOfferSent = async (id: string, offeredPrice: number, offeredAt: string) => {
     setOfferSentAt(Date.now());
     setDeals(prev => prev.map(d => (d.id === id ? { ...d, offeredPrice, offeredAt } : d)));
     if (!activeList) return;
     try {
-      await dismissPotentialBuy(id);
+      // The card lingers 3 seconds, showing what was offered, before it leaves the list
+      await Promise.all([dismissPotentialBuy(id), new Promise(resolve => setTimeout(resolve, 3000))]);
       setDeals(prev => prev.filter(d => d.id !== id));
       decrementActive(1);
     } catch (err) {
