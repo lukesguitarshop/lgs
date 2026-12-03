@@ -41,6 +41,13 @@ export function DealFinderTab() {
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [bulkDismissing, setBulkDismissing] = useState<'page' | 'all' | null>(null);
   const [deleting, setDeleting] = useState(false);
+  // When the last offer went through; shows the "Offer sent" banner for 5 seconds
+  const [offerSentAt, setOfferSentAt] = useState<number | null>(null);
+  useEffect(() => {
+    if (offerSentAt == null) return;
+    const timer = setTimeout(() => setOfferSentAt(null), 5000);
+    return () => clearTimeout(timer);
+  }, [offerSentAt]);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalItems, setTotalItems] = useState(0);
@@ -191,8 +198,19 @@ export function DealFinderTab() {
     setDeals(prev => prev.map(d => (d.id === id ? updated : d)));
   };
 
-  const handleOfferSent = (id: string, offeredPrice: number, offeredAt: string) => {
+  // Reverb took the offer: flash the banner, and on a list you work through the card is
+  // done with, so it's dismissed. If the dismiss fails the card stays, marked as offered.
+  const handleOfferSent = async (id: string, offeredPrice: number, offeredAt: string) => {
+    setOfferSentAt(Date.now());
     setDeals(prev => prev.map(d => (d.id === id ? { ...d, offeredPrice, offeredAt } : d)));
+    if (!activeList) return;
+    try {
+      await dismissPotentialBuy(id);
+      setDeals(prev => prev.filter(d => d.id !== id));
+      decrementActive(1);
+    } catch (err) {
+      console.error('Failed to dismiss after offer:', err);
+    }
   };
 
   const handleDismiss = async (id: string) => {
@@ -292,6 +310,15 @@ export function DealFinderTab() {
 
   return (
     <section className="border border-foreground/15 bg-background">
+      {offerSentAt != null && (
+        <div
+          role="status"
+          className="label-mono-sm fixed inset-x-0 top-0 z-[100] flex items-center justify-center gap-1.5 bg-foreground py-1 text-background"
+        >
+          <Check className="h-3 w-3" aria-hidden />
+          Offer sent
+        </div>
+      )}
       {/* Header */}
       <div className="border-t-4 border-b border-t-primary border-b-foreground/15 px-4 pt-5 pb-4 sm:px-6">
         <div className="flex flex-wrap items-end justify-between gap-4">

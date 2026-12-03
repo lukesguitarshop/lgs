@@ -2,13 +2,14 @@
 
 import { useState, useEffect } from 'react';
 import Image from 'next/image';
-import { Loader2, ExternalLink, X, Check, RefreshCw, Play, Trash2, Search, MapPin, Truck, HelpCircle, TrendingDown, Store } from 'lucide-react';
+import { Loader2, ExternalLink, X, Check, RefreshCw, Play, Trash2, Search, MapPin, Truck, HelpCircle, TrendingDown, Store, Copy } from 'lucide-react';
 import { getSweetwaterPotentialBuys, getSweetwaterPotentialBuyStats, dismissSweetwaterPotentialBuy, dismissSweetwaterPotentialBuysBulk, dismissAllSweetwaterPotentialBuys, deleteAllSweetwaterPotentialBuys, markSweetwaterPotentialBuyPurchased, runSweetwaterDealFinder, getSweetwaterDealFinderStatus, setSweetwaterPotentialBuyProduct } from '@/lib/api';
 import type { ProductTarget } from '@/lib/api';
 import type { SweetwaterPotentialBuy, SweetwaterPotentialBuyStats } from '@/lib/types/sweetwater-potential-buy';
 import { MedianBadge, OfferLine, RepairFlag, SoldHistory, SoldPriceLine } from './SoldHistory';
 import { formatPrice, formatDate, timeAgo, inputClass, selectClass, ghostBtn, StatCell, ViewTabs, ListSkeleton, PageNav } from './deal-finder-shared';
 import { appLink } from '@/lib/app-links';
+import { suggestOffer } from '@/lib/offer';
 
 /**
  * Sweetwater keeps seller review counts behind bot protection, so shops are told apart
@@ -531,6 +532,25 @@ function SweetwaterDealRow({ deal, busy, onPurchased, onDismiss, onSetProduct }:
   const isShop = deal.sellerListingCount != null && deal.sellerListingCount > SMALL_SELLER_MAX_LISTINGS;
   const listedLabel = deal.listingCreatedAt ? `Listed ${timeAgo(deal.listingCreatedAt)}` : `Found ${timeAgo(deal.firstSeenAt)}`;
 
+  // Same suggestion the Offer line shows; only a price below asking is worth offering
+  const suggestion = deal.priceReliable && deal.soldMedian != null
+    ? suggestOffer({ price: deal.price, shipping: deal.shippingPrice, median: deal.soldMedian })
+    : null;
+  const suggestedOffer = suggestion?.kind === 'offer' ? suggestion.offer : null;
+  const [copied, setCopied] = useState(false);
+
+  // The price rides along on the clipboard: the link opens the listing, ready to paste
+  // into Sweetwater's offer box.
+  const copyOffer = () => {
+    if (suggestedOffer == null) return;
+    navigator.clipboard?.writeText(String(suggestedOffer))
+      .then(() => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      })
+      .catch(() => {});
+  };
+
   return (
     <li className="group py-4">
       <div className="grid grid-cols-[6rem_minmax(0,1fr)] gap-x-3 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-x-5">
@@ -652,6 +672,19 @@ function SweetwaterDealRow({ deal, busy, onPurchased, onDismiss, onSetProduct }:
             >
               <ExternalLink className="h-3.5 w-3.5" />
               Sweetwater
+            </a>
+          )}
+          {deal.sweetwaterLink && suggestedOffer != null && (
+            <a
+              href={appLink(deal.sweetwaterLink)}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={copyOffer}
+              title={`Copies ${suggestedOffer} and opens the listing - click Make an Offer there and paste`}
+              className={ghostBtn}
+            >
+              {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+              {copied ? 'Copied' : 'Copy offer'}
             </a>
           )}
           <button onClick={onPurchased} disabled={busy} className={`${ghostBtn} hover:border-emerald-700 hover:text-emerald-800`}>

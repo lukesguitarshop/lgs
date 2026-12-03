@@ -1362,6 +1362,12 @@ export default function AdminPage() {
               <div className="min-w-0">
                 <h2 className="text-xl font-semibold text-[#020E1C]">Manage Listings</h2>
                 <p className="text-gray-600 text-sm mt-1">Enable or disable listings manually</p>
+                {listings.length > 0 && (
+                  <p className="text-sm mt-2 text-[#020E1C]">
+                    <span className="text-2xl font-semibold tabular-nums">{listings.filter(l => !l.disabled).length}</span>{' '}
+                    {listings.filter(l => !l.disabled).length === 1 ? 'guitar' : 'guitars'} live
+                  </p>
+                )}
               </div>
               <div className="flex items-center gap-2">
                 <Button onClick={() => setNewListingOpen(true)} className="text-sm">
