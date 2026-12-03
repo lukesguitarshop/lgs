@@ -17,6 +17,8 @@ const minutesBetween = (from: string, to: string) =>
 
 /** Sellers with more reviews than this are established shops, not the private sellers deals come from. */
 const SMALL_SELLER_MAX_REVIEWS = 100;
+/** How long a card shows its "Offer sent" banner, and stays on the list, after an offer goes through. */
+const OFFER_SENT_MS = 5000;
 
 type View = 'deals' | 'priced' | 'no-price-guide' | 'missed';
 
@@ -40,15 +42,7 @@ export function DealFinderTab() {
   const [scraperResult, setScraperResult] = useState<{ success: boolean; message: string } | null>(null);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [bulkDismissing, setBulkDismissing] = useState<'page' | 'all' | null>(null);
-  const [deleting, setDeleting] = useState(false);
-  // When the last offer went through; shows the "Offer sent" banner for 5 seconds
-  const [offerSentAt, setOfferSentAt] = useState<number | null>(null);
-  useEffect(() => {
-    if (offerSentAt == null) return;
-    const timer = setTimeout(() => setOfferSentAt(null), 5000);
-    return () => clearTimeout(timer);
-  }, [offerSentAt]);
-  const [currentPage, setCurrentPage] = useState(1);
+  const [deleting, setDeleting] = useState(false);  const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalItems, setTotalItems] = useState(0);
   const perPage = 20;
@@ -198,15 +192,14 @@ export function DealFinderTab() {
     setDeals(prev => prev.map(d => (d.id === id ? updated : d)));
   };
 
-  // Reverb took the offer: flash the banner, and on a list you work through the card is
+  // Reverb took the offer: the card shows its banner, and on a list you work through the card is
   // done with, so it's dismissed after a short pause. If the dismiss fails the card stays, marked as offered.
   const handleOfferSent = async (id: string, offeredPrice: number, offeredAt: string) => {
-    setOfferSentAt(Date.now());
     setDeals(prev => prev.map(d => (d.id === id ? { ...d, offeredPrice, offeredAt } : d)));
     if (!activeList) return;
     try {
-      // The card lingers 3 seconds, showing what was offered, before it leaves the list
-      await Promise.all([dismissPotentialBuy(id), new Promise(resolve => setTimeout(resolve, 3000))]);
+      // The card lingers under its "Offer sent" banner before it leaves the list
+      await Promise.all([dismissPotentialBuy(id), new Promise(resolve => setTimeout(resolve, OFFER_SENT_MS))]);
       setDeals(prev => prev.filter(d => d.id !== id));
       decrementActive(1);
     } catch (err) {
@@ -311,15 +304,6 @@ export function DealFinderTab() {
 
   return (
     <section className="border border-foreground/15 bg-background">
-      {offerSentAt != null && (
-        <div
-          role="status"
-          className="label-mono-sm fixed inset-x-0 top-0 z-[100] flex items-center justify-center gap-1.5 bg-foreground py-1 text-background"
-        >
-          <Check className="h-3 w-3" aria-hidden />
-          Offer sent
-        </div>
-      )}
       {/* Header */}
       <div className="border-t-4 border-b border-t-primary border-b-foreground/15 px-4 pt-5 pb-4 sm:px-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
@@ -637,6 +621,8 @@ function DealRow({ deal, missedView, busy, onPurchased, onDismiss, onSetProduct,
   const [offerInput, setOfferInput] = useState('');
   const [sending, setSending] = useState(false);
   const [offerError, setOfferError] = useState<string | null>(null);
+  // Shows the thin "Offer sent" banner across this card
+  const [justSent, setJustSent] = useState(false);
 
   // Same suggestion the Offer line shows; only a price below asking is worth offering
   const suggestion = !deal.noOffers && deal.priceReliable && deal.soldMedian != null
@@ -682,6 +668,8 @@ function DealRow({ deal, missedView, busy, onPurchased, onDismiss, onSetProduct,
       const result = await sendPotentialBuyOffer(deal.id, offerAmount);
       onOfferSent(result.offeredPrice, result.offeredAt);
       setOfferOpen(false);
+      setJustSent(true);
+      setTimeout(() => setJustSent(false), OFFER_SENT_MS);
     } catch (err) {
       setOfferError((err as { message?: string })?.message ?? 'The offer was not sent');
     } finally {
@@ -697,6 +685,12 @@ function DealRow({ deal, missedView, busy, onPurchased, onDismiss, onSetProduct,
 
   return (
     <li className="group py-4">
+      {justSent && (
+        <div role="status" className="label-mono-sm mb-3 flex items-center justify-center gap-1.5 bg-foreground py-1 text-background">
+          <Check className="h-3 w-3" aria-hidden />
+          Offer sent
+        </div>
+      )}
       <div className="grid grid-cols-[6rem_minmax(0,1fr)] gap-x-3 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-x-5">
         {/* Photo */}
         <a
