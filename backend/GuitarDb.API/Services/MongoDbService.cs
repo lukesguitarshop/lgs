@@ -2358,6 +2358,9 @@ public class MongoDbService
 
     // Potential Buys operations
 
+    private IMongoCollection<DealOffer> DealOffers =>
+        _potentialBuysCollection.Database.GetCollection<DealOffer>("deal_offers");
+
     /// <summary>Listings still on Reverb that nobody has dismissed or bought.</summary>
     private static FilterDefinition<PotentialBuy> ActivePotentialBuyFilter()
     {
@@ -2582,6 +2585,49 @@ public class MongoDbService
             .Set(x => x.OfferedPrice, price)
             .Set(x => x.OfferedAt, at);
         await _potentialBuysCollection.UpdateOneAsync(x => x.Id == id, update, cancellationToken: ct);
+    }
+
+    /// <summary>Adds an offer to the permanent offer log the stats page reads.</summary>
+    public async Task LogDealOfferAsync(DealOffer offer, CancellationToken ct = default)
+    {
+        await DealOffers.InsertOneAsync(offer, cancellationToken: ct);
+    }
+
+    /// <summary>
+    /// Every offer sent from the deal finder, oldest first. Offers sent before the log
+    /// existed are copied in from the potential buys that still carry one, so the history
+    /// starts with whatever had not been cleaned up yet.
+    /// </summary>
+    public async Task<List<DealOffer>> GetDealOffersAsync(CancellationToken ct = default)
+    {
+        var logged = (await DealOffers.Distinct(x => x.ReverbListingId, FilterDefinition<DealOffer>.Empty, cancellationToken: ct)
+            .ToListAsync(ct)).ToHashSet();
+        var unlogged = (await _potentialBuysCollection
+            .Find(x => x.OfferedAt != null && x.OfferedPrice != null)
+            .ToListAsync(ct))
+            .Where(x => !logged.Contains(x.ReverbListingId))
+            .Select(x => DealOffer.From(x, x.OfferedPrice!.Value, x.OfferedAt!.Value))
+            .ToList();
+        if (unlogged.Count > 0)
+        {
+            await DealOffers.InsertManyAsync(unlogged, cancellationToken: ct);
+            _logger.LogInformation("Copied {Count} earlier deal finder offers into the offer log", unlogged.Count);
+        }
+
+        return await DealOffers.Find(_ => true).SortBy(x => x.OfferedAt).ToListAsync(ct);
+    }
+
+    /// <summary>
+    /// When each of the shop's own guitars went up for sale, sold ones included: the offer
+    /// stats count a guitar as bought once it has been listed.
+    /// </summary>
+    public async Task<List<(DateTime At, string Title)>> GetShopListingDatesAsync(CancellationToken ct = default)
+    {
+        var rows = await _myListingsCollection
+            .Find(x => x.SellerId == null)
+            .Project(x => new { x.ListingTitle, x.ListedAt, x.ScrapedAt })
+            .ToListAsync(ct);
+        return rows.Select(r => (r.ListedAt ?? r.ScrapedAt, r.ListingTitle)).OrderBy(r => r.Item1).ToList();
     }
 
     public async Task<bool> DeletePotentialBuyAsync(string id, CancellationToken ct = default)

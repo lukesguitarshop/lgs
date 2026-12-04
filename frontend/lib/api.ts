@@ -254,6 +254,10 @@ export async function sendPotentialBuyOffer(id: string, price: number): Promise<
   return api.authPost<{ offeredPrice: number; offeredAt: string }>(`/admin/potential-buys/${id}/offer`, { price });
 }
 
+export async function getDealOfferStats(): Promise<import('./offer-stats').OfferStatsData> {
+  return api.authGet<import('./offer-stats').OfferStatsData>('/admin/potential-buys/offer-stats');
+}
+
 export async function deleteAllPotentialBuys(): Promise<{ success: boolean; message: string; deleted: number }> {
   return api.authPost<{ success: boolean; message: string; deleted: number }>('/admin/potential-buys/cleanup?deleteAll=true');
 }

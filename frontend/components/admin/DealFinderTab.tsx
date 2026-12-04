@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useRef } from 'react';
 import Image from 'next/image';
-import { Loader2, ExternalLink, X, Check, RefreshCw, Play, Trash2, Search, Star, MapPin, Truck, Zap, Clock, BadgeCheck, HelpCircle, TrendingDown, Copy, Send, ChevronDown } from 'lucide-react';
+import Link from 'next/link';
+import { ChartNoAxesColumn, Loader2, ExternalLink, X, Check, RefreshCw, Play, Trash2, Search, Star, MapPin, Truck, Zap, Clock, BadgeCheck, HelpCircle, TrendingDown, Copy, Send, ChevronDown } from 'lucide-react';
 import { getPotentialBuys, getPotentialBuyStats, dismissPotentialBuy, dismissPotentialBuysBulk, dismissAllPotentialBuys, deleteAllPotentialBuys, markPotentialBuyPurchased, runDealFinder, getDealFinderStatus, quickCheckDealFinder, setPotentialBuyProduct, sendPotentialBuyOffer } from '@/lib/api';
 import type { ProductTarget } from '@/lib/api';
 import type { PotentialBuy, PotentialBuyStats } from '@/lib/types/potential-buy';
@@ -323,6 +324,10 @@ export function DealFinderTab() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <Link href="/deal-finder/stats" className={ghostBtn}>
+              <ChartNoAxesColumn className="h-3.5 w-3.5" />
+              Offer stats
+            </Link>
             <button
               onClick={() => fetchDeals()}
               disabled={loading}

@@ -147,7 +147,7 @@ export function isAdminRoute(pathname: string): boolean {
     pathname.startsWith('/admin/') ||
     // A single order: admin-only, and reached from the Orders tab.
     pathname.startsWith('/order/') ||
-    pathname === '/deal-finder' ||
+    under(pathname, '/deal-finder') ||
     pathname === '/finances'
   );
 }

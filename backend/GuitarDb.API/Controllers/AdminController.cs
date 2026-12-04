@@ -1457,8 +1457,36 @@ public class AdminController : ControllerBase
 
         var now = DateTime.UtcNow;
         await _mongoDbService.SetPotentialBuyOfferAsync(id, price, now, ct);
+        await _mongoDbService.LogDealOfferAsync(DealOffer.From(buy, price, now), ct);
         _logger.LogInformation("Sent a {Price} {Currency} offer on Reverb listing {ListingId}", price, buy.Currency, buy.ReverbListingId);
         return Ok(new { offeredPrice = price, offeredAt = now });
+    }
+
+    /// <summary>
+    /// The raw material for the offer stats page: every offer sent from the deal finder and
+    /// the date each of the shop's guitars was listed. The page does the counting, so days
+    /// and weeks fall on the viewer's clock rather than UTC.
+    /// </summary>
+    [HttpGet("potential-buys/offer-stats")]
+    public async Task<IActionResult> GetDealOfferStats(CancellationToken ct = default)
+    {
+        var offers = await _mongoDbService.GetDealOffersAsync(ct);
+        var listed = await _mongoDbService.GetShopListingDatesAsync(ct);
+        return Ok(new
+        {
+            offers = offers.Select(o => new
+            {
+                at = o.OfferedAt,
+                title = o.ListingTitle,
+                make = o.Make,
+                link = o.ReverbLink,
+                asking = o.AskingPrice,
+                offered = o.OfferedPrice,
+                currency = o.Currency,
+                median = o.SoldMedian,
+            }),
+            bought = listed.Select(l => new { at = l.At, title = l.Title }),
+        });
     }
 
     /// <summary>Same as <see cref="SetPotentialBuyProduct"/> for a Sweetwater listing.</summary>
