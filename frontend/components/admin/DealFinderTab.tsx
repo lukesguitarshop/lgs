@@ -833,7 +833,7 @@ function DealRow({ deal, missedView, busy, onPurchased, onDismiss, onSetProduct,
         </div>
 
           {/* Actions - full width under the card on phones, under the details from sm up */}
-          <div className="col-span-2 flex flex-wrap items-center gap-1.5 pt-3 sm:col-span-1 sm:col-start-2 [&>*]:flex-1 sm:[&>*]:flex-none [&>*]:justify-center">
+          <div className="col-span-2 flex flex-wrap items-center gap-1.5 pt-3 sm:col-span-1 sm:col-start-2 [&>*]:grow sm:[&>*]:grow-0 [&>*]:justify-center">
             {deal.reverbLink && (
               <a
                 href={appLink(deal.reverbLink)}
