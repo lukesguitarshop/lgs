@@ -15,6 +15,7 @@ import {
   ReceiptText,
   Star,
   Tag,
+  Target,
   TrendingDown,
   Users,
   Wallet,
@@ -86,7 +87,8 @@ export const ADMIN_NAV: AdminNavGroup[] = [
   {
     label: 'Sourcing',
     items: [
-      { id: 'deal-finder', label: 'Deal Finder', icon: TrendingDown, href: '/deal-finder' },
+      { id: 'deal-finder', label: 'Deal Finder', icon: TrendingDown, href: '/deal-finder', exact: true },
+      { id: 'offer-stats', label: 'Offer Stats', icon: Target, href: '/deal-finder/stats' },
       { id: 'trade-ins', label: 'Trade-Ins', icon: ArrowLeftRight, href: '/admin/trade-ins' },
     ],
   },

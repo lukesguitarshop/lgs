@@ -7,7 +7,7 @@ import { ArrowLeft, ChevronLeft, ChevronRight, ExternalLink, Flame, Loader2, Tar
 import { api, getDealOfferStats } from '@/lib/api';
 import type { FinanceSummary } from '@/lib/types/finance-summary';
 import {
-  buildSeries, offerInsights, periodCounts, planOffers,
+  buildSeries, clipToOfferLog, offerInsights, periodCounts, planOffers,
   type Granularity, type OfferRow, type OfferStatsData, type PeriodCounts,
 } from '@/lib/offer-stats';
 import { formatPrice, formatDate, ghostBtn, inputClass, ViewTabs } from './deal-finder-shared';
@@ -39,8 +39,9 @@ export function DealOfferStats() {
   const [granularity, setGranularity] = useState<Granularity>('day');
 
   useEffect(() => {
+    // Guitars listed before the offer log began are left out of everything on the page
     getDealOfferStats()
-      .then(setData)
+      .then(stats => setData(clipToOfferLog(stats)))
       .catch(err => setError(err instanceof Error ? err.message : 'Failed to load offer stats'));
     // The planner still works without it; the profit box just starts empty
     api.authGet<FinanceSummary>('/admin/finance-summary').then(setSummary).catch(() => {});
@@ -102,7 +103,7 @@ export function DealOfferStats() {
       {data && computed && (
         <>
           <PeriodBand title="Offers sent" counts={computed.offers} />
-          <PeriodBand title="Guitars bought" hint="counted when listed in the shop" counts={computed.bought} color={BOUGHT_COLOR} />
+          <PeriodBand title="Guitars bought" hint="counted when listed in the shop, since the first logged offer" counts={computed.bought} color={BOUGHT_COLOR} />
 
           <div className="space-y-8 px-4 py-6 sm:px-6">
             {data.offers.length === 0 ? (

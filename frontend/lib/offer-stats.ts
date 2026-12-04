@@ -43,6 +43,17 @@ const next: Record<Granularity, (d: Date) => Date> = {
 /** How many buckets the chart shows; years show everything there is. */
 const CHART_BUCKETS: Record<Exclude<Granularity, 'year'>, number> = { day: 30, week: 26, month: 12 };
 
+/**
+ * Drops guitars listed before the day of the first logged offer. Those were bought before
+ * offers were being recorded, so counting them next to the offers would flatter the hit rate.
+ */
+export function clipToOfferLog(data: OfferStatsData): OfferStatsData {
+  if (data.offers.length === 0) return { ...data, bought: [] };
+  const first = Math.min(...data.offers.map(o => new Date(o.at).getTime()));
+  const from = startOf.day(new Date(first)).getTime();
+  return { ...data, bought: data.bought.filter(b => new Date(b.at).getTime() >= from) };
+}
+
 export interface PeriodCounts {
   today: number;
   week: number;
@@ -107,7 +118,7 @@ export interface OfferInsights {
   perWeek: number;
   perMonth: number;
   perYear: number;
-  /** Guitars listed since the first logged offer. */
+  /** Guitars listed since the day of the first logged offer. */
   boughtSinceFirstOffer: number;
   /** Guitars listed per offer sent, 0 to 1; null until there is an offer. */
   hitRate: number | null;
@@ -136,7 +147,7 @@ export function offerInsights(data: OfferStatsData, now: Date): OfferInsights {
 
   const boughtSinceFirstOffer = firstOfferAt == null
     ? 0
-    : data.bought.filter(b => new Date(b.at).getTime() >= firstOfferAt).length;
+    : clipToOfferLog(data).bought.length;
 
   const avg = (values: number[]) => (values.length ? values.reduce((a, b) => a + b, 0) / values.length : null);
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildSeries, offerInsights, periodCounts, planOffers, type OfferRow } from './offer-stats';
+import { buildSeries, clipToOfferLog, offerInsights, periodCounts, planOffers, type OfferRow } from './offer-stats';
 
 // Wednesday 2 Dec 2026, mid-afternoon local time
 const now = new Date(2026, 11, 2, 15, 0);
@@ -62,6 +62,20 @@ describe('offerInsights', () => {
 
   it('has no hit rate without offers', () => {
     expect(offerInsights({ offers: [], bought: [{ at: at(2026, 1, 1), title: 'x' }] }, now).hitRate).toBeNull();
+  });
+});
+
+describe('clipToOfferLog', () => {
+  it('drops guitars listed before the day of the first offer', () => {
+    const clipped = clipToOfferLog({
+      offers: [offer(at(2026, 12, 2, 14))],
+      bought: [{ at: at(2026, 12, 1), title: 'Day before' }, { at: at(2026, 12, 2, 9), title: 'Same morning' }, { at: at(2026, 12, 3), title: 'After' }],
+    });
+    expect(clipped.bought.map(b => b.title)).toEqual(['Same morning', 'After']);
+  });
+
+  it('counts no guitars until there is an offer', () => {
+    expect(clipToOfferLog({ offers: [], bought: [{ at: at(2026, 12, 1), title: 'x' }] }).bought).toEqual([]);
   });
 });
 
