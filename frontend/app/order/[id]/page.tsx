@@ -917,15 +917,15 @@ export default function OrderDetailPage() {
               </div>
             ) : order.trackingCarrier && order.trackingNumber ? (
               <div className="space-y-4">
-                <div className="flex items-center justify-between border border-foreground/15 bg-muted/50 p-4">
+                <div className="flex items-center justify-between gap-4 border border-foreground/15 bg-muted/50 p-4">
                   <div>
                     <p className="text-sm text-foreground/60">Carrier</p>
                     <p className="font-medium text-lg">{order.trackingCarrier}</p>
                   </div>
-                  <div className="text-right">
+                  <div className="min-w-0 text-right">
                     <p className="text-sm text-foreground/60">Tracking Number</p>
-                    <div className="flex items-center gap-2">
-                      <p className="font-mono font-medium">{order.trackingNumber}</p>
+                    <div className="flex items-center justify-end gap-2">
+                      <p className="min-w-0 break-all font-mono font-medium">{order.trackingNumber}</p>
                       <button
                         onClick={() =>
                           copyToClipboard(order.trackingNumber!, 'tracking')
@@ -941,20 +941,21 @@ export default function OrderDetailPage() {
                     </div>
                   </div>
                 </div>
-                <div className="flex gap-3">
+                {/* Stacked full-width on phones: three buttons side by side run off the screen. */}
+                <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
                   {getTrackingUrl(order.trackingCarrier, order.trackingNumber) && (
                     <a
                       href={getTrackingUrl(order.trackingCarrier, order.trackingNumber)!}
                       target="_blank"
                       rel="noopener noreferrer"
                     >
-                      <Button variant="outline">
+                      <Button variant="outline" className="w-full sm:w-auto">
                         <ExternalLink className="h-4 w-4 mr-2" />
                         Track Package
                       </Button>
                     </a>
                   )}
-                  <Button variant="outline" onClick={startEditTracking}>
+                  <Button variant="outline" onClick={startEditTracking} className="w-full sm:w-auto">
                     Edit Tracking
                   </Button>
                   {order.status === 'shipped' && (
@@ -962,7 +963,7 @@ export default function OrderDetailPage() {
                       variant="outline"
                       onClick={markAsDelivered}
                       disabled={updatingStatus}
-                      className="border-foreground text-foreground hover:bg-foreground hover:text-background"
+                      className="w-full border-foreground text-foreground hover:bg-foreground hover:text-background sm:w-auto"
                     >
                       {updatingStatus ? (
                         <>
