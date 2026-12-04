@@ -24,6 +24,7 @@ import { htmlToPlainText, getFullQualityUrl } from '@/lib/html-text';
 import { appLink } from '@/lib/app-links';
 import { buyerDisplayName, isHandedOver, isInPersonOrder, paymentLabel } from '@/lib/orders';
 import { useAuth } from '@/contexts/AuthContext';
+import { getAuthHeaders } from '@/lib/auth';
 import { useToast } from '@/components/ui/toast';
 import { setAdminTab, useAdminTab } from '@/lib/admin-nav';
 
@@ -840,7 +841,7 @@ export default function AdminPage() {
   // sold has to drop that cache or the page keeps showing a guitar that is no longer there.
   const refreshSoldPageCache = async () => {
     try {
-      await fetch('/api/revalidate-sold', { method: 'POST' });
+      await fetch('/api/revalidate-sold', { method: 'POST', headers: getAuthHeaders() });
     } catch (err) {
       console.error('Failed to refresh the sold page cache:', err);
     }

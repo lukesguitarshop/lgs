@@ -15,5 +15,7 @@ RUN dotnet publish -c Release -o /app/publish /p:UseAppHost=false
 FROM base AS final
 WORKDIR /app
 COPY --from=publish /app/publish .
+# Run as the image's unprivileged user rather than root.
+USER $APP_UID
 ENV ASPNETCORE_URLS=http://+:8080
 ENTRYPOINT ["dotnet", "GuitarDb.API.dll"]

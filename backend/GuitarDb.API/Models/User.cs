@@ -79,4 +79,13 @@ public class User
     [BsonElement("reverb_api_token_enc")]
     [BsonIgnoreIfNull]
     public string? ReverbApiTokenEncrypted { get; set; }
+
+    /// <summary>
+    /// When the password was last changed or reset. Sign-in tokens issued before this
+    /// moment are refused, so changing a password signs every other device out.
+    /// </summary>
+    [BsonElement("password_changed_at")]
+    [BsonIgnoreIfNull]
+    [BsonDateTimeOptions(Kind = DateTimeKind.Utc)]
+    public DateTime? PasswordChangedAt { get; set; }
 }

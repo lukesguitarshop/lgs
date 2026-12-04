@@ -3,32 +3,40 @@
 import { useEffect } from 'react';
 import { Loader2 } from 'lucide-react';
 import { startImpersonation, type User } from '@/lib/auth';
+import { IMPERSONATION_HANDOFF_PREFIX, safeImpersonationDestination } from '@/lib/impersonation';
 
 /**
  * Handoff page for admin "Login as Customer".
  *
- * The admin page opens this in a new tab with the impersonation token in the URL
- * fragment - fragments are never sent to the server, so the token stays out of
- * request logs. We stash it in this tab's sessionStorage, strip the fragment from
- * history, then do a full page load of the destination so the whole app boots with
- * the customer's session instead of the admin's.
+ * The admin page leaves the impersonation token in localStorage under a one-time
+ * random key and opens this page with only that key in the URL fragment. Nothing in
+ * the URL is trusted beyond looking that key up, so a link from outside the site
+ * cannot supply a token, a user or a destination. We move the session into this tab's
+ * sessionStorage, delete the one-time entry, then do a full page load of the
+ * destination so the whole app boots with the customer's session instead of the admin's.
  */
 export default function ImpersonatePage() {
   useEffect(() => {
     const hash = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : '';
-    const params = new URLSearchParams(hash);
-    const token = params.get('token');
-    const userJson = params.get('user');
-    const next = params.get('next') || '/profile';
+    const nonce = new URLSearchParams(hash).get('n') ?? '';
 
-    let user: User | null = null;
-    if (userJson) {
+    // Drop the key from this tab's history straight away
+    window.history.replaceState(null, '', '/impersonate');
+
+    let handoff: { token?: unknown; user?: unknown; expiresAt?: unknown; next?: unknown } | null = null;
+    if (/^[0-9a-f-]{36}$/i.test(nonce)) {
+      const key = IMPERSONATION_HANDOFF_PREFIX + nonce;
+      const raw = localStorage.getItem(key);
+      localStorage.removeItem(key);
       try {
-        user = JSON.parse(userJson);
+        handoff = raw ? JSON.parse(raw) : null;
       } catch {
-        user = null;
+        handoff = null;
       }
     }
+
+    const token = typeof handoff?.token === 'string' ? handoff.token : null;
+    const user = handoff?.user && typeof handoff.user === 'object' ? (handoff.user as User) : null;
 
     // Nothing usable to hand off (stale bookmark, hand-edited URL) - go back to admin
     if (!token || !user) {
@@ -36,13 +44,10 @@ export default function ImpersonatePage() {
       return;
     }
 
-    startImpersonation(token, user, params.get('expiresAt') || '');
-
-    // Drop the token from this tab's history before navigating on
-    window.history.replaceState(null, '', '/impersonate');
+    startImpersonation(token, user, typeof handoff?.expiresAt === 'string' ? handoff.expiresAt : '');
 
     // Full page load so AuthProvider initialises from the impersonated session
-    window.location.replace(next);
+    window.location.replace(safeImpersonationDestination(handoff?.next, window.location.origin));
   }, []);
 
   return (

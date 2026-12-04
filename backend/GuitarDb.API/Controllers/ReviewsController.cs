@@ -31,6 +31,7 @@ public class ReviewsController : ControllerBase
         if (page < 1) page = 1;
         if (pageSize < 1) pageSize = 20;
         if (pageSize > 100) pageSize = 100;
+        if (search != null && search.Length > 100) search = search[..100];
 
         var (reviews, totalCount) = await _mongoDbService.GetReviewsAsync(
             search, fromDate, toDate, page, pageSize);

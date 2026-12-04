@@ -3,6 +3,8 @@ using GuitarDb.API.Models;
 using GuitarDb.API.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using GuitarDb.API.Helpers;
 using System.Security.Claims;
 
 namespace GuitarDb.API.Controllers;
@@ -33,6 +35,7 @@ public class TradeInsController : ControllerBase
     private const long MaxSubmitBytes = 85 * 1024 * 1024;
 
     [HttpPost]
+    [EnableRateLimiting("public-write")]
     [RequestSizeLimit(MaxSubmitBytes)]
     [RequestFormLimits(MultipartBodyLengthLimit = MaxSubmitBytes)]
     public async Task<IActionResult> Submit([FromForm] SubmitTradeInRequest request)
@@ -72,7 +75,8 @@ public class TradeInsController : ControllerBase
                 return BadRequest(new { error = $"{image.FileName} is empty. Remove it and try again." });
             if (image.Length > TradeInRules.MaxPhotoBytes)
                 return BadRequest(new { error = $"{image.FileName} is over 10MB. Remove it or pick a smaller photo." });
-            if (!TradeInRules.PhotoContentTypes.Contains((image.ContentType ?? string.Empty).ToLowerInvariant()))
+            // Judged by the file's own bytes, not by the type or name the sender gave it.
+            if (await ImageSniffer.SniffAsync(image) == null)
                 return BadRequest(new { error = $"{image.FileName} isn't a JPEG, PNG, GIF, or WebP photo." });
         }
 
@@ -92,9 +96,10 @@ public class TradeInsController : ControllerBase
         {
             foreach (var image in images)
             {
-                var key = $"trade-ins/{id}/{Guid.NewGuid()}{Path.GetExtension(image.FileName)}";
+                var sniffed = (await ImageSniffer.SniffAsync(image))!.Value;
+                var key = $"trade-ins/{id}/{Guid.NewGuid()}{sniffed.Extension}";
                 using var imageStream = image.OpenReadStream();
-                var photoUrl = await _fileStorage.UploadAsync(key, imageStream, image.ContentType);
+                var photoUrl = await _fileStorage.UploadAsync(key, imageStream, sniffed.ContentType);
                 photos.Add(new TradeInPhoto { Url = photoUrl, OriginalFileName = image.FileName });
             }
         }
@@ -145,6 +150,7 @@ public class TradeInsController : ControllerBase
     }
 
     [HttpPost("{id}/cancel")]
+    [EnableRateLimiting("public-write")]
     public async Task<IActionResult> Cancel(string id)
     {
         var userId = GetUserId();
@@ -180,6 +186,7 @@ public class TradeInsController : ControllerBase
     }
 
     [HttpPost("{id}/accept")]
+    [EnableRateLimiting("public-write")]
     public async Task<IActionResult> Accept(string id, [FromBody] AcceptTradeInOfferRequest request)
     {
         var userId = GetUserId();
@@ -187,6 +194,10 @@ public class TradeInsController : ControllerBase
 
         var req = await _mongoDbService.GetTradeInRequestByIdAsync(id);
         if (req == null || req.UserId != userId) return NotFound(new { error = "Trade-in not found" });
+
+        // An offer on a trade-in that has since been cancelled or rejected is dead too.
+        if (TradeInRules.EffectiveStatus(req) != TradeInStatus.Offered)
+            return BadRequest(new { error = "There is no open offer on this trade-in" });
 
         var active = req.Offers.LastOrDefault();
         if (active == null || active.AcceptedAt != null || active.DeclinedAt != null)
@@ -197,6 +208,9 @@ public class TradeInsController : ControllerBase
             return BadRequest(new { error = "Type must be 'cash' or 'credit'" });
         if (request.Type == TradeInOfferType.Cash && string.IsNullOrWhiteSpace(request.PaypalEmail))
             return BadRequest(new { error = "PayPal email required for cash offers" });
+        if (request.Type == TradeInOfferType.Cash
+            && (request.PaypalEmail!.Length > 254 || !System.Net.Mail.MailAddress.TryCreate(request.PaypalEmail.Trim(), out _)))
+            return BadRequest(new { error = "Enter a valid PayPal email address" });
 
         active.AcceptedType = request.Type;
         active.AcceptedAt = DateTime.UtcNow;
@@ -209,6 +223,7 @@ public class TradeInsController : ControllerBase
     }
 
     [HttpPost("{id}/return-address")]
+    [EnableRateLimiting("public-write")]
     public async Task<IActionResult> SetReturnAddress(string id, [FromBody] TradeInAddressDto request)
     {
         var userId = GetUserId();
@@ -247,6 +262,7 @@ public class TradeInsController : ControllerBase
     }
 
     [HttpPost("{id}/decline")]
+    [EnableRateLimiting("public-write")]
     public async Task<IActionResult> Decline(string id)
     {
         var userId = GetUserId();
@@ -254,6 +270,10 @@ public class TradeInsController : ControllerBase
 
         var req = await _mongoDbService.GetTradeInRequestByIdAsync(id);
         if (req == null || req.UserId != userId) return NotFound(new { error = "Trade-in not found" });
+
+        // An offer on a trade-in that has since been cancelled or rejected is dead too.
+        if (TradeInRules.EffectiveStatus(req) != TradeInStatus.Offered)
+            return BadRequest(new { error = "There is no open offer on this trade-in" });
 
         var active = req.Offers.LastOrDefault();
         if (active == null || active.AcceptedAt != null || active.DeclinedAt != null)

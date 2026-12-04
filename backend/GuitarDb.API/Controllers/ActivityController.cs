@@ -1,6 +1,7 @@
 using GuitarDb.API.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using System.Security.Claims;
 
 namespace GuitarDb.API.Controllers;
@@ -24,6 +25,7 @@ public class ActivityController : ControllerBase
     /// Used for cart and checkout-page events, since the cart lives in localStorage.
     /// </summary>
     [HttpPost]
+    [EnableRateLimiting("public-write")]
     public async Task<IActionResult> LogActivity([FromBody] LogActivityRequest request)
     {
         var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;

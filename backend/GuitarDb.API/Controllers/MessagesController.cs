@@ -2,6 +2,8 @@ using GuitarDb.API.Models;
 using GuitarDb.API.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using GuitarDb.API.Helpers;
 using System.Security.Claims;
 
 namespace GuitarDb.API.Controllers;
@@ -11,6 +13,10 @@ namespace GuitarDb.API.Controllers;
 [Authorize]
 public class MessagesController : ControllerBase
 {
+    // Every message also becomes an email to the shop, so its size is bounded.
+    private const int MaxMessageLength = 5000;
+    private const int MaxOfferNoteLength = 1000;
+
     private readonly MongoDbService _mongoDbService;
     private readonly EmailService _emailService;
     private readonly ILogger<MessagesController> _logger;
@@ -156,10 +162,13 @@ public class MessagesController : ControllerBase
     /// Regular users can only message the admin; admin can message anyone
     /// </summary>
     [HttpPost]
+    [EnableRateLimiting("public-write")]
     public async Task<IActionResult> SendMessage([FromBody] SendMessageRequest request)
     {
         var userId = GetUserId();
         if (userId == null) return Unauthorized(new { error = "Invalid token" });
+        if (request.MessageText != null && request.MessageText.Length > MaxMessageLength)
+            return BadRequest(new { error = $"Messages can be up to {MaxMessageLength} characters" });
 
         if (string.IsNullOrWhiteSpace(request.MessageText))
         {
@@ -263,12 +272,15 @@ public class MessagesController : ControllerBase
     /// Send a message with image attachments
     /// </summary>
     [HttpPost("with-images")]
+    [EnableRateLimiting("public-write")]
     [RequestSizeLimit(25 * 1024 * 1024)] // 25MB total limit
     [RequestFormLimits(MultipartBodyLengthLimit = 25 * 1024 * 1024)]
     public async Task<IActionResult> SendMessageWithImages([FromForm] SendMessageWithImagesRequest request)
     {
         var userId = GetUserId();
         if (userId == null) return Unauthorized(new { error = "Invalid token" });
+        if (request.MessageText != null && request.MessageText.Length > MaxMessageLength)
+            return BadRequest(new { error = $"Messages can be up to {MaxMessageLength} characters" });
 
         if (string.IsNullOrWhiteSpace(request.RecipientId))
         {
@@ -311,20 +323,20 @@ public class MessagesController : ControllerBase
                     return BadRequest(new { error = "Image size must be less than 5MB" });
                 }
 
-                var allowedTypes = new[] { "image/jpeg", "image/png", "image/gif", "image/webp" };
-                if (!allowedTypes.Contains(image.ContentType.ToLower()))
+                // Judged by the file's own bytes, not by the type or name the sender gave it.
+                var sniffed = await ImageSniffer.SniffAsync(image);
+                if (sniffed == null)
                 {
                     return BadRequest(new { error = "Invalid image type. Allowed: JPEG, PNG, GIF, WebP" });
                 }
 
                 try
                 {
-                    var fileExtension = Path.GetExtension(image.FileName);
-                    var fileName = $"{Guid.NewGuid()}{fileExtension}";
+                    var fileName = $"{Guid.NewGuid()}{sniffed.Value.Extension}";
                     var key = $"messages/{fileName}";
 
                     using var msStream = image.OpenReadStream();
-                    var imageUrl = await _fileStorage.UploadAsync(key, msStream, image.ContentType);
+                    var imageUrl = await _fileStorage.UploadAsync(key, msStream, sniffed.Value.ContentType);
                     imageUrls.Add(imageUrl);
                 }
                 catch (Exception ex)
@@ -478,6 +490,7 @@ public class MessagesController : ControllerBase
     /// Start a conversation with the admin (shop owner) about a listing
     /// </summary>
     [HttpPost("contact-seller")]
+    [EnableRateLimiting("public-write")]
     public async Task<IActionResult> ContactSeller([FromBody] ContactSellerRequest request)
     {
         var userId = GetUserId();
@@ -537,10 +550,13 @@ public class MessagesController : ControllerBase
     /// Make an offer in a conversation (must have listingId)
     /// </summary>
     [HttpPost("conversations/{conversationId}/offer")]
+    [EnableRateLimiting("public-write")]
     public async Task<IActionResult> MakeOffer(string conversationId, [FromBody] MakeOfferRequest request)
     {
         var userId = GetUserId();
         if (userId == null) return Unauthorized(new { error = "Invalid token" });
+        if (request.Message != null && request.Message.Length > MaxOfferNoteLength)
+            return BadRequest(new { error = $"The note can be up to {MaxOfferNoteLength} characters" });
 
         if (request.OfferAmount <= 0)
             return BadRequest(new { error = "Offer amount must be positive" });
@@ -633,6 +649,7 @@ public class MessagesController : ControllerBase
     /// Accept the active offer
     /// </summary>
     [HttpPost("conversations/{conversationId}/accept")]
+    [EnableRateLimiting("public-write")]
     public async Task<IActionResult> AcceptOffer(string conversationId)
     {
         var userId = GetUserId();
@@ -798,10 +815,13 @@ public class MessagesController : ControllerBase
     /// Decline the active offer
     /// </summary>
     [HttpPost("conversations/{conversationId}/decline")]
+    [EnableRateLimiting("public-write")]
     public async Task<IActionResult> DeclineOffer(string conversationId, [FromBody] DeclineOfferRequest? request = null)
     {
         var userId = GetUserId();
         if (userId == null) return Unauthorized(new { error = "Invalid token" });
+        if (request?.Reason != null && request.Reason.Length > MaxOfferNoteLength)
+            return BadRequest(new { error = $"The reason can be up to {MaxOfferNoteLength} characters" });
 
         var conversation = await _mongoDbService.GetConversationByIdAsync(conversationId);
         if (conversation == null)
@@ -879,10 +899,13 @@ public class MessagesController : ControllerBase
     /// Counter the active offer with a new amount
     /// </summary>
     [HttpPost("conversations/{conversationId}/counter")]
+    [EnableRateLimiting("public-write")]
     public async Task<IActionResult> CounterOffer(string conversationId, [FromBody] MakeOfferRequest request)
     {
         var userId = GetUserId();
         if (userId == null) return Unauthorized(new { error = "Invalid token" });
+        if (request.Message != null && request.Message.Length > MaxOfferNoteLength)
+            return BadRequest(new { error = $"The note can be up to {MaxOfferNoteLength} characters" });
 
         if (request.OfferAmount <= 0)
             return BadRequest(new { error = "Offer amount must be positive" });

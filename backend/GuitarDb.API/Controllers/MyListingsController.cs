@@ -1,6 +1,7 @@
 using GuitarDb.API.Models;
 using GuitarDb.API.Services;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using System.Security.Claims;
 
 namespace GuitarDb.API.Controllers;
@@ -169,6 +170,7 @@ public class MyListingsController : ControllerBase
     /// Always answers 204 so the page learns nothing about whether it counted.
     /// </summary>
     [HttpPost("{id}/view")]
+    [EnableRateLimiting("public-write")]
     public async Task<IActionResult> RecordView(string id)
     {
         try

@@ -299,12 +299,16 @@ export async function updateProfile(data: {
   email?: string;
   shippingAddress?: ShippingAddress;
 }): Promise<User> {
-  const response = await api.put<User>('/auth/profile', data, {
+  const { token, ...user } = await api.put<User & { token?: string }>('/auth/profile', data, {
     headers: getAuthHeaders(),
   });
 
-  setStoredUser(response);
-  return response;
+  // Changing the password ends every existing session, this one included; the API
+  // sends back a replacement token so this device stays signed in.
+  if (token) setToken(token);
+
+  setStoredUser(user);
+  return user;
 }
 
 /**

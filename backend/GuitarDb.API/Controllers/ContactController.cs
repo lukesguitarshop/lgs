@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using System.Net;
 using System.Net.Mail;
 
@@ -21,6 +22,8 @@ public class ContactController : ControllerBase
     /// Send a contact form message via email
     /// </summary>
     [HttpPost]
+    [EnableRateLimiting("email")]
+    [RequestSizeLimit(64_000)]
     public async Task<IActionResult> SendMessage([FromBody] ContactRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.Name) ||
@@ -30,6 +33,22 @@ public class ContactController : ControllerBase
         {
             return BadRequest(new { error = "All fields are required" });
         }
+
+        // Bounded, so the form cannot be used to push huge emails through the shop's mailbox.
+        if (request.Name.Length > 100 || request.Email.Length > 254 || request.Subject.Length > 200 || request.Message.Length > 5000)
+        {
+            return BadRequest(new { error = "That message is too long. Please shorten it and try again." });
+        }
+
+        if (!MailAddress.TryCreate(request.Email.Trim(), out _))
+        {
+            return BadRequest(new { error = "Enter a valid email address" });
+        }
+
+        // A line break in the name or subject would make the send fail.
+        request.Name = new string(request.Name.Where(c => !char.IsControl(c)).ToArray()).Trim();
+        request.Subject = new string(request.Subject.Where(c => !char.IsControl(c)).ToArray()).Trim();
+        request.Email = request.Email.Trim();
 
         try
         {

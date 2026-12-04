@@ -36,6 +36,8 @@ public class AuthService
 
         var claims = new List<Claim>
         {
+            // Issue time, so tokens older than a password change can be told apart and refused.
+            new Claim(JwtRegisteredClaimNames.Iat, DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(), ClaimValueTypes.Integer64),
             new Claim(ClaimTypes.NameIdentifier, user.Id!),
             new Claim(ClaimTypes.Name, user.FullName),
             new Claim("is_guest", user.IsGuest.ToString().ToLower()),

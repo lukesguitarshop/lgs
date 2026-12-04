@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
+import { carriesSecret, reportableLocation } from '@/lib/analytics';
 
 const GA_ID = process.env.NEXT_PUBLIC_GA_ID;
 
@@ -24,7 +25,8 @@ export default function GoogleAnalytics() {
       window.dataLayer!.push(arguments);
     } as Window['gtag'];
     window.gtag!('js', new Date());
-    window.gtag!('config', GA_ID);
+    // The first page view is sent by this call, with the address bar as it stands.
+    window.gtag!('config', GA_ID, { page_location: reportableLocation(window.location.pathname) });
 
     // Dynamically create and append the gtag.js script element
     const script = document.createElement('script');
@@ -39,8 +41,8 @@ export default function GoogleAnalytics() {
     const url =
       pathname + (searchParams?.toString() ? `?${searchParams.toString()}` : '');
     window.gtag('event', 'page_view', {
-      page_path: url,
-      page_location: window.location.href,
+      page_path: carriesSecret(pathname) ? pathname : url,
+      page_location: reportableLocation(pathname),
     });
   }, [pathname, searchParams]);
 

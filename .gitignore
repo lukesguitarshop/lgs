@@ -121,3 +121,7 @@ docs/morphine-font/
 
 # Stray empty file from a redirect typo
 /net
+
+# Local Claude Code permissions. Holds whatever commands were approved on this machine,
+# which has included ones with passwords in them. Never commit.
+.claude/settings.local.json

@@ -520,8 +520,8 @@ public class MongoDbService
 
         var filterBuilder = Builders<MyListing>.Filter;
         var searchFilter = filterBuilder.Or(
-            filterBuilder.Regex(l => l.ListingTitle, new MongoDB.Bson.BsonRegularExpression(query, "i")),
-            filterBuilder.Regex(l => l.Description, new MongoDB.Bson.BsonRegularExpression(query, "i"))
+            filterBuilder.Regex(l => l.ListingTitle, new MongoDB.Bson.BsonRegularExpression(System.Text.RegularExpressions.Regex.Escape(query.Trim()), "i")),
+            filterBuilder.Regex(l => l.Description, new MongoDB.Bson.BsonRegularExpression(System.Text.RegularExpressions.Regex.Escape(query.Trim()), "i"))
         );
         var notDisabledFilter = filterBuilder.Ne(l => l.Disabled, true);
         var filter = filterBuilder.And(searchFilter, notDisabledFilter);
@@ -757,6 +757,19 @@ public class MongoDbService
     /// The carrier's own delivery timestamp when we have one. It overwrites a date set by
     /// hand, because the carrier is the better source; without it a delivery is stamped now.
     /// </param>
+    /// <summary>
+    /// Parks an order that was paid for but does not add up (underpaid, guitar already
+    /// sold, store credit missing) so the shop looks at it before shipping.
+    /// </summary>
+    public async Task HoldOrderForReviewAsync(string orderId, string note)
+    {
+        var filter = Builders<Order>.Filter.Eq(o => o.Id, orderId);
+        var update = Builders<Order>.Update
+            .Set(o => o.Status, "pending")
+            .Set(o => o.AdminNotes, note);
+        await _ordersCollection.UpdateOneAsync(filter, update);
+    }
+
     public async Task<bool> UpdateOrderStatusAsync(string orderId, string status, DateTime? deliveredAt = null)
     {
         var filter = Builders<Order>.Filter.Eq(o => o.Id, orderId);
@@ -960,8 +973,8 @@ public class MongoDbService
         if (!string.IsNullOrWhiteSpace(search))
         {
             var searchFilter = filterBuilder.Or(
-                filterBuilder.Regex(r => r.GuitarName, new MongoDB.Bson.BsonRegularExpression(search, "i")),
-                filterBuilder.Regex(r => r.ReviewerName, new MongoDB.Bson.BsonRegularExpression(search, "i"))
+                filterBuilder.Regex(r => r.GuitarName, new MongoDB.Bson.BsonRegularExpression(System.Text.RegularExpressions.Regex.Escape(search.Trim()), "i")),
+                filterBuilder.Regex(r => r.ReviewerName, new MongoDB.Bson.BsonRegularExpression(System.Text.RegularExpressions.Regex.Escape(search.Trim()), "i"))
             );
             filters.Add(searchFilter);
         }
@@ -1195,7 +1208,10 @@ public class MongoDbService
     public async Task<bool> UpdateUserPasswordAsync(string id, string passwordHash)
     {
         var filter = Builders<User>.Filter.Eq(u => u.Id, id);
-        var update = Builders<User>.Update.Set(u => u.PasswordHash, passwordHash);
+        var update = Builders<User>.Update
+            .Set(u => u.PasswordHash, passwordHash)
+            // Tokens issued before now stop working: a reset signs every device out.
+            .Set(u => u.PasswordChangedAt, DateTime.UtcNow);
         var result = await _usersCollection.UpdateOneAsync(filter, update);
         return result.MatchedCount > 0;
     }
@@ -3167,8 +3183,8 @@ public class MongoDbService
         if (!string.IsNullOrWhiteSpace(search))
         {
             var searchFilter = filterBuilder.Or(
-                filterBuilder.Regex(u => u.Email, new MongoDB.Bson.BsonRegularExpression(search, "i")),
-                filterBuilder.Regex(u => u.FullName, new MongoDB.Bson.BsonRegularExpression(search, "i"))
+                filterBuilder.Regex(u => u.Email, new MongoDB.Bson.BsonRegularExpression(System.Text.RegularExpressions.Regex.Escape(search.Trim()), "i")),
+                filterBuilder.Regex(u => u.FullName, new MongoDB.Bson.BsonRegularExpression(System.Text.RegularExpressions.Regex.Escape(search.Trim()), "i"))
             );
             filters.Add(searchFilter);
         }

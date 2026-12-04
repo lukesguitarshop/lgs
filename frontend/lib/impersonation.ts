@@ -3,12 +3,35 @@
 
 import { impersonateUser } from './api';
 
+/** localStorage key prefix for a pending handoff; the suffix is a one-time random id. */
+export const IMPERSONATION_HANDOFF_PREFIX = 'impersonation_handoff_';
+
+/**
+ * Where an impersonated tab may land: a path on this site and nothing else. Anything
+ * that could leave the site or run script (another origin, "//host", "javascript:")
+ * falls back to the profile page.
+ */
+export function safeImpersonationDestination(next: unknown, origin: string): string {
+  const fallback = '/profile';
+  if (typeof next !== 'string' || !next.startsWith('/') || next.startsWith('//') || next.includes(String.fromCharCode(92))) {
+    return fallback;
+  }
+  try {
+    const url = new URL(next, origin);
+    return url.origin === origin ? url.pathname + url.search + url.hash : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 /**
  * Opens a new tab signed in as the given customer.
  *
  * The tab is opened synchronously so the browser does not treat it as a popup,
- * then pointed at the handoff page once the token comes back. The token travels
- * in the URL fragment, which is never sent to the server or its logs.
+ * then pointed at the handoff page once the token comes back. The token is left in
+ * localStorage under a one-time random key and only that key travels in the URL, so
+ * the handoff page can only ever be fed by a tab on this site: a link from anywhere
+ * else has no way to plant a session or a destination.
  *
  * @param next Where the impersonated tab should land. Guests have no profile
  *   page to land on, so callers should send them somewhere they can actually use.
@@ -18,14 +41,13 @@ export async function openImpersonationTab(userId: string, next?: string): Promi
   const tab = window.open('about:blank', '_blank');
   try {
     const res = await impersonateUser(userId);
-    const params = new URLSearchParams({
-      token: res.token,
-      expiresAt: res.expiresAt,
-      user: JSON.stringify(res.user),
-    });
-    if (next) params.set('next', next);
+    const nonce = crypto.randomUUID();
+    localStorage.setItem(
+      IMPERSONATION_HANDOFF_PREFIX + nonce,
+      JSON.stringify({ token: res.token, expiresAt: res.expiresAt, user: res.user, next })
+    );
 
-    const url = `/impersonate#${params.toString()}`;
+    const url = `/impersonate#n=${nonce}`;
     if (tab) {
       tab.location.href = url;
     } else {

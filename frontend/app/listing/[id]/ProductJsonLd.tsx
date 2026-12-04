@@ -1,3 +1,4 @@
+import { jsonLdHtml } from '@/lib/json-ld';
 import {
   SITE_NAME,
   extractBrand,
@@ -115,8 +116,7 @@ export function ProductJsonLd({ listing }: { listing: Listing }) {
   return (
     <script
       type="application/ld+json"
-      // "<" is escaped so a description can never close the script tag early.
-      dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\u003c') }}
+      dangerouslySetInnerHTML={{ __html: jsonLdHtml(jsonLd) }}
     />
   );
 }

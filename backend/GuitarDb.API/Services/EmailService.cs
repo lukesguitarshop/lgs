@@ -47,6 +47,9 @@ public class EmailService
     };
     private static readonly Regex PlainLink = new("<a href=\"([^\"]*)\">", RegexOptions.Compiled);
 
+    // HTML-encodes a caller-supplied value before it goes into an email body.
+    private static string E(string? s) => WebUtility.HtmlEncode(s ?? string.Empty);
+
     public EmailService(IConfiguration configuration, ILogger<EmailService> logger)
     {
         _configuration = configuration;
@@ -101,14 +104,14 @@ public class EmailService
 
 <h3>Offer Details</h3>
 <ul>
-    <li><strong>Listing:</strong> {listingTitle}</li>
+    <li><strong>Listing:</strong> {E(listingTitle)}</li>
     <li><strong>Offer Amount:</strong> ${offerAmount:N2}</li>
-    <li><strong>Buyer:</strong> {buyerName}</li>
+    <li><strong>Buyer:</strong> {E(buyerName)}</li>
 </ul>
 
 {(string.IsNullOrEmpty(buyerMessage) ? "" : $@"
 <h3>Message from Buyer</h3>
-<p>{buyerMessage}</p>
+<p>{E(buyerMessage)}</p>
 ")}
 
 <p>Log in to your admin panel to respond to this offer.</p>
@@ -141,14 +144,14 @@ public class EmailService
 
 <h3>Offer Details</h3>
 <ul>
-    <li><strong>Listing:</strong> {listingTitle}</li>
+    <li><strong>Listing:</strong> {E(listingTitle)}</li>
     <li><strong>Your Offer:</strong> ${originalOffer:N2}</li>
     <li><strong>Counter Offer:</strong> ${counterOffer:N2}</li>
 </ul>
 
 {(string.IsNullOrEmpty(sellerMessage) ? "" : $@"
 <h3>Message from Seller</h3>
-<p>{sellerMessage}</p>
+<p>{E(sellerMessage)}</p>
 ")}
 
 <p>Log in to your account to accept or decline this counter offer.</p>
@@ -181,7 +184,7 @@ public class EmailService
 
 <h3>Order Details</h3>
 <ul>
-    <li><strong>Listing:</strong> {listingTitle}</li>
+    <li><strong>Listing:</strong> {E(listingTitle)}</li>
     <li><strong>Accepted Price:</strong> ${acceptedAmount:N2}</li>
 </ul>
 
@@ -194,7 +197,7 @@ public class EmailService
 
 <h3>Sale Details</h3>
 <ul>
-    <li><strong>Listing:</strong> {listingTitle}</li>
+    <li><strong>Listing:</strong> {E(listingTitle)}</li>
     <li><strong>Sale Price:</strong> ${acceptedAmount:N2}</li>
 </ul>
 
@@ -226,9 +229,9 @@ public class EmailService
 
 <h3>Sale Details</h3>
 <ul>
-    <li><strong>Listing:</strong> {listingTitle}</li>
+    <li><strong>Listing:</strong> {E(listingTitle)}</li>
     <li><strong>Sale Price:</strong> ${acceptedAmount:N2}</li>
-    <li><strong>Buyer:</strong> {buyerName}</li>
+    <li><strong>Buyer:</strong> {E(buyerName)}</li>
 </ul>
 
 <p>The buyer should proceed to checkout shortly.</p>
@@ -260,13 +263,13 @@ public class EmailService
 
 <h3>Offer Details</h3>
 <ul>
-    <li><strong>Listing:</strong> {listingTitle}</li>
+    <li><strong>Listing:</strong> {E(listingTitle)}</li>
     <li><strong>Your Offer:</strong> ${offerAmount:N2}</li>
 </ul>
 
 {(string.IsNullOrEmpty(reason) ? "" : $@"
 <h3>Seller's Response</h3>
-<p>{reason}</p>
+<p>{E(reason)}</p>
 ")}
 
 <p>You may submit a new offer if you're still interested.</p>
@@ -301,12 +304,12 @@ public class EmailService
         var subject = "How did we do? Leave a review - Luke's Guitar Shop";
         var body = $@"
 <h2>How did we do?</h2>
-<p>Hi {customerName},</p>
+<p>Hi {E(customerName)},</p>
 <p>Thanks again for your order. If you have a minute, I'd really appreciate a short review — it's the main thing that helps other players decide to buy from a one-person shop.</p>
 
 {(string.IsNullOrEmpty(personalNote) ? "" : $@"
 <h3>A note from Luke</h3>
-<p style=""{QuoteStyle}"">{personalNote}</p>
+<p style=""{QuoteStyle}"">{E(personalNote)}</p>
 ")}
 
 <p>It's a star rating and a comment — takes less than a minute.</p>
@@ -338,10 +341,10 @@ public class EmailService
 <h2>Password Reset Request</h2>
 <p>We received a request to reset your password. Click the link below to create a new password:</p>
 
-<p><a href=""{resetLink}"" style=""{ButtonStyle}"">Reset Password</a></p>
+<p><a href=""{E(resetLink)}"" style=""{ButtonStyle}"">Reset Password</a></p>
 
 <p>Or copy and paste this link into your browser:</p>
-<p style=""word-break: break-all; color: {MutedColor};"">{resetLink}</p>
+<p style=""word-break: break-all; color: {MutedColor};"">{E(resetLink)}</p>
 
 <p><strong>This link will expire in 1 hour.</strong></p>
 
@@ -370,10 +373,10 @@ public class EmailService
 <h2>Welcome to Luke's Guitar Shop!</h2>
 <p>Thank you for creating an account. Please verify your email address by clicking the link below:</p>
 
-<p><a href=""{verificationLink}"" style=""{ButtonStyle}"">Verify Email</a></p>
+<p><a href=""{E(verificationLink)}"" style=""{ButtonStyle}"">Verify Email</a></p>
 
 <p>Or copy and paste this link into your browser:</p>
-<p style=""word-break: break-all; color: {MutedColor};"">{verificationLink}</p>
+<p style=""word-break: break-all; color: {MutedColor};"">{E(verificationLink)}</p>
 
 <p><strong>This link will expire in 24 hours.</strong></p>
 
@@ -406,19 +409,19 @@ public class EmailService
             : $"New Message from {senderName}";
 
         var conversationLink = !string.IsNullOrEmpty(conversationId) && !string.IsNullOrEmpty(_frontendUrl)
-            ? $@"<p><a href=""{(conversationPath != null ? _frontendUrl + conversationPath : ConversationUrl(conversationId))}"" style=""{ButtonStyle}"">View Conversation</a></p>"
+            ? $@"<p><a href=""{E(conversationPath != null ? _frontendUrl + conversationPath : ConversationUrl(conversationId))}"" style=""{ButtonStyle}"">View Conversation</a></p>"
             : "";
 
         var body = $@"
 <h2>New Message</h2>
-<p>You have received a new message from {senderName}.</p>
+<p>You have received a new message from {E(senderName)}.</p>
 
 {(string.IsNullOrEmpty(listingTitle) ? "" : $@"
-<p><strong>Regarding:</strong> {listingTitle}</p>
+<p><strong>Regarding:</strong> {E(listingTitle)}</p>
 ")}
 
 <h3>Message Preview</h3>
-<p style=""{QuoteStyle}"">{messagePreview}</p>
+<p style=""{QuoteStyle}"">{E(messagePreview)}</p>
 
 {conversationLink}
 
@@ -453,7 +456,7 @@ public class EmailService
 
         var body = $@"
 <h2>{(isCounter ? "Counter Offer Received" : "New Offer Received")}</h2>
-<p>You have received {(isCounter ? "a counter offer" : "a new offer")} on <strong>{listingTitle}</strong>.</p>
+<p>You have received {(isCounter ? "a counter offer" : "a new offer")} on <strong>{E(listingTitle)}</strong>.</p>
 
 <h3>Offer Details</h3>
 <ul>
@@ -461,7 +464,7 @@ public class EmailService
 </ul>
 
 <p style=""margin: 24px 0;"">
-    <a href=""{conversationUrl}"" style=""{ButtonStyle}"">View Conversation</a>
+    <a href=""{E(conversationUrl)}"" style=""{ButtonStyle}"">View Conversation</a>
 </p>
 
 <p>This offer expires in 48 hours. Please respond before it expires.</p>
@@ -491,14 +494,14 @@ public class EmailService
 
         var body = $@"
 <h2>Offer Declined</h2>
-<p>An offer on <strong>{listingTitle}</strong> has been declined.</p>
+<p>An offer on <strong>{E(listingTitle)}</strong> has been declined.</p>
 
 {(string.IsNullOrEmpty(reason) ? "" : $@"
 <h3>Reason</h3>
-<p>{reason}</p>
+<p>{E(reason)}</p>
 ")}
 
-<p><a href=""{conversationUrl}"">View Conversation</a></p>
+<p><a href=""{E(conversationUrl)}"">View Conversation</a></p>
 
 ";
 
@@ -524,9 +527,9 @@ public class EmailService
 
         var body = $@"
 <h2>Offer Expired</h2>
-<p>An offer on <strong>{listingTitle}</strong> has expired due to no response within 48 hours.</p>
+<p>An offer on <strong>{E(listingTitle)}</strong> has expired due to no response within 48 hours.</p>
 
-<p><a href=""{conversationUrl}"">View Conversation</a></p>
+<p><a href=""{E(conversationUrl)}"">View Conversation</a></p>
 
 ";
 
@@ -556,11 +559,11 @@ public class EmailService
         var body = isBuyer
             ? $@"
 <h2>Congratulations! Your Offer Was Accepted</h2>
-<p>The seller has accepted your offer on <strong>{listingTitle}</strong>.</p>
+<p>The seller has accepted your offer on <strong>{E(listingTitle)}</strong>.</p>
 
 <h3>Order Details</h3>
 <ul>
-    <li><strong>Item:</strong> {listingTitle}</li>
+    <li><strong>Item:</strong> {E(listingTitle)}</li>
     <li><strong>Accepted Price:</strong> ${acceptedAmount:N2}</li>
 </ul>
 
@@ -570,22 +573,22 @@ public class EmailService
 
 <p><strong>Important:</strong> Please complete your purchase within 72 hours to secure this item at the agreed price.</p>
 
-<p><a href=""{conversationUrl}"">View Conversation</a></p>
+<p><a href=""{E(conversationUrl)}"">View Conversation</a></p>
 
 "
             : $@"
 <h2>You Accepted an Offer</h2>
-<p>You have accepted an offer on <strong>{listingTitle}</strong>.</p>
+<p>You have accepted an offer on <strong>{E(listingTitle)}</strong>.</p>
 
 <h3>Sale Details</h3>
 <ul>
-    <li><strong>Item:</strong> {listingTitle}</li>
+    <li><strong>Item:</strong> {E(listingTitle)}</li>
     <li><strong>Accepted Price:</strong> ${acceptedAmount:N2}</li>
 </ul>
 
 <p>The buyer has been notified and has 72 hours to complete the purchase.</p>
 
-<p><a href=""{conversationUrl}"">View Conversation</a></p>
+<p><a href=""{E(conversationUrl)}"">View Conversation</a></p>
 
 ";
 
@@ -611,11 +614,11 @@ public class EmailService
         var trackingUrl = GetTrackingUrl(trackingCarrier, trackingNumber);
         var subject = "Your Order Has Shipped!";
 
-        var itemsList = string.Join("", itemTitles.Select(t => $"<li>{t}</li>"));
+        var itemsList = string.Join("", itemTitles.Select(t => $"<li>{E(t)}</li>"));
 
         var trackingLink = !string.IsNullOrEmpty(trackingUrl)
             ? $@"<p style=""margin: 24px 0;"">
-                <a href=""{trackingUrl}"" style=""{ButtonStyle}"">Track Your Package</a>
+                <a href=""{E(trackingUrl)}"" style=""{ButtonStyle}"">Track Your Package</a>
             </p>"
             : "";
 
@@ -625,8 +628,8 @@ public class EmailService
 
 <h3>Tracking Information</h3>
 <ul>
-    <li><strong>Carrier:</strong> {trackingCarrier}</li>
-    <li><strong>Tracking Number:</strong> {trackingNumber}</li>
+    <li><strong>Carrier:</strong> {E(trackingCarrier)}</li>
+    <li><strong>Tracking Number:</strong> {E(trackingNumber)}</li>
 </ul>
 
 {trackingLink}
@@ -636,7 +639,7 @@ public class EmailService
 {itemsList}
 </ul>
 
-<p>Order Reference: #{orderId[^8..].ToUpper()}</p>
+<p>Order Reference: #{E(orderId[^8..].ToUpper())}</p>
 
 ";
 
@@ -660,7 +663,7 @@ public class EmailService
         {
             var label = string.IsNullOrEmpty(discountCode)
                 ? "Discount"
-                : $"Discount ({System.Net.WebUtility.HtmlEncode(discountCode)})";
+                : $"Discount ({E(discountCode)})";
             lines += $"<li>{label}: -${discountAmount:N2}</li>";
         }
         if (depositApplied > 0) lines += $"<li>Deposit already paid: -${depositApplied:N2}</li>";
@@ -693,14 +696,14 @@ public class EmailService
         var subject = "Order Confirmed - Luke's Guitar Shop";
 
         var itemsList = string.Join("", items.Select(i =>
-            $"<li><strong>{i.Title}</strong> - ${i.Price:N2} {i.Currency}</li>"));
+            $"<li><strong>{E(i.Title)}</strong> - ${i.Price:N2} {E(i.Currency)}</li>"));
 
         var body = $@"
 <h2>Thank You for Your Order!</h2>
 <p>Your order has been received and is being processed.</p>
 
 <h3>Order Details</h3>
-<p><strong>Order Reference:</strong> #{orderId[^8..].ToUpper()}</p>
+<p><strong>Order Reference:</strong> #{E(orderId[^8..].ToUpper())}</p>
 
 <h3>Items Ordered</h3>
 <ul>
@@ -711,8 +714,8 @@ public class EmailService
 
 <h3>Shipping To</h3>
 <p>
-{shippingName}<br>
-{shippingAddress.Replace("\n", "<br>")}
+{E(shippingName)}<br>
+{E(shippingAddress).Replace("\n", "<br>")}
 </p>
 
 <p>We'll send you another email with tracking information once your order ships.</p>
@@ -747,7 +750,7 @@ public class EmailService
         var subject = "Your Receipt - Luke's Guitar Shop";
 
         var itemsList = string.Join("", items.Select(i =>
-            $"<li><strong>{i.Title}</strong> - ${i.Price:N2} {i.Currency}</li>"));
+            $"<li><strong>{E(i.Title)}</strong> - ${i.Price:N2} {E(i.Currency)}</li>"));
 
         var fulfillmentSection = handedOver
             ? @"
@@ -757,8 +760,8 @@ public class EmailService
             : $@"
 <h3>Shipping To</h3>
 <p>
-{buyerName}<br>
-{shippingAddress.Replace("\n", "<br>")}
+{E(buyerName)}<br>
+{E(shippingAddress).Replace("\n", "<br>")}
 </p>
 
 <p>We'll send you another email with tracking information once your guitar ships.</p>
@@ -766,10 +769,10 @@ public class EmailService
 
         var body = $@"
 <h2>Thanks for Your Purchase!</h2>
-<p>{(string.IsNullOrWhiteSpace(buyerName) ? "Here is" : $"{buyerName}, here is")} your receipt for today's purchase at Luke's Guitar Shop.</p>
+<p>{(string.IsNullOrWhiteSpace(buyerName) ? "Here is" : $"{E(buyerName)}, here is")} your receipt for today's purchase at Luke's Guitar Shop.</p>
 
 <h3>Order Details</h3>
-<p><strong>Order Reference:</strong> #{orderId[^8..].ToUpper()}</p>
+<p><strong>Order Reference:</strong> #{E(orderId[^8..].ToUpper())}</p>
 
 <h3>Items</h3>
 <ul>
@@ -803,14 +806,14 @@ public class EmailService
         var subject = "Your Order Has Been Cancelled - Luke's Guitar Shop";
 
         var itemsList = string.Join("", items.Select(i =>
-            $"<li><strong>{i.Title}</strong> - ${i.Price:N2} {i.Currency}</li>"));
+            $"<li><strong>{E(i.Title)}</strong> - ${i.Price:N2} {E(i.Currency)}</li>"));
 
         var body = $@"
 <h2>Your Order Has Been Cancelled</h2>
 <p>We're sorry to let you know that your order has been cancelled.</p>
 
 <h3>Order Details</h3>
-<p><strong>Order Reference:</strong> #{orderId[^8..].ToUpper()}</p>
+<p><strong>Order Reference:</strong> #{E(orderId[^8..].ToUpper())}</p>
 
 <h3>Items</h3>
 <ul>
@@ -853,7 +856,7 @@ public class EmailService
         var subject = $"New Order Received - ${totalAmount:N2}";
 
         var itemsList = string.Join("", items.Select(i =>
-            $"<li><strong>{i.Title}</strong> - ${i.Price:N2} {i.Currency}</li>"));
+            $"<li><strong>{E(i.Title)}</strong> - ${i.Price:N2} {E(i.Currency)}</li>"));
 
         var body = $@"
 <h2>New Order Received!</h2>
@@ -861,8 +864,8 @@ public class EmailService
 
 <h3>Order Details</h3>
 <ul>
-    <li><strong>Order Reference:</strong> #{orderId[^8..].ToUpper()}</li>
-    <li><strong>Payment Method:</strong> {paymentMethod}</li>
+    <li><strong>Order Reference:</strong> #{E(orderId[^8..].ToUpper())}</li>
+    <li><strong>Payment Method:</strong> {E(paymentMethod)}</li>
 </ul>
 
 {PaymentSummaryHtml(totalAmount, storeCreditApplied, depositApplied, discountAmount, discountCode)}
@@ -874,8 +877,8 @@ public class EmailService
 
 <h3>Ship To</h3>
 <p>
-{buyerName}<br>
-{shippingAddress.Replace("\n", "<br>")}
+{E(buyerName)}<br>
+{E(shippingAddress).Replace("\n", "<br>")}
 </p>
 
 <p style=""margin: 24px 0;"">
@@ -893,34 +896,34 @@ public class EmailService
         var subject = "We received your trade-in request";
         var body = $@"
 <h2>Thanks for submitting!</h2>
-<p>We received your trade-in request for your <strong>{brand} {model}</strong>.</p>
+<p>We received your trade-in request for your <strong>{E(brand)} {E(model)}</strong>.</p>
 <p>We'll review your photos and get back to you within 24 hours with two offers — a cash offer and a higher store-credit offer.</p>
-<p><a href=""{_frontendUrl}/trade-in/{requestId}"" style=""{ButtonStyle}"">View your request</a></p>";
+<p><a href=""{E($"{_frontendUrl}/trade-in/{requestId}")}"" style=""{ButtonStyle}"">View your request</a></p>";
         await SendEmailAsync(toEmail, subject, body);
     }
 
     public async Task SendTradeInSubmittedAdminAsync(string requestId, string brand, string model, string condition, int photoCount, string userEmail)
     {
         if (!_isEnabled || string.IsNullOrEmpty(_sellerEmail)) return;
-        var guitar = System.Net.WebUtility.HtmlEncode($"{brand} {model}");
+        var guitar = E($"{brand} {model}");
         var subject = $"New trade-in: {brand} {model}";
         var body = $@"
 <h2>New trade-in request</h2>
-<p><strong>{guitar}</strong> ({condition}), {photoCount} photo{(photoCount == 1 ? "" : "s")}.</p>
-<p>From <strong>{System.Net.WebUtility.HtmlEncode(userEmail)}</strong>. They've been told to expect an offer within 24 hours.</p>
-<p><a href=""{_frontendUrl}/admin/trade-ins/{requestId}"" style=""{ButtonStyle}"">Review and send an offer</a></p>";
+<p><strong>{guitar}</strong> ({E(condition)}), {photoCount} photo{(photoCount == 1 ? "" : "s")}.</p>
+<p>From <strong>{E(userEmail)}</strong>. They've been told to expect an offer within 24 hours.</p>
+<p><a href=""{E($"{_frontendUrl}/admin/trade-ins/{requestId}")}"" style=""{ButtonStyle}"">Review and send an offer</a></p>";
         await SendEmailAsync(_sellerEmail, subject, body);
     }
 
     public async Task SendTradeInInspectedAsync(string toEmail, string requestId, string brand, string model)
     {
         if (!_isEnabled || string.IsNullOrEmpty(toEmail)) return;
-        var guitar = System.Net.WebUtility.HtmlEncode($"{brand} {model}");
+        var guitar = E($"{brand} {model}");
         var subject = "Your guitar passed inspection";
         var body = $@"
 <h2>Inspection complete</h2>
 <p>We've finished inspecting your <strong>{guitar}</strong>. Your payout is being processed now, and you'll get one more email when it's sent.</p>
-<p><a href=""{_frontendUrl}/trade-in/{requestId}"" style=""{ButtonStyle}"">View your trade-in</a></p>";
+<p><a href=""{E($"{_frontendUrl}/trade-in/{requestId}")}"" style=""{ButtonStyle}"">View your trade-in</a></p>";
         await SendEmailAsync(toEmail, subject, body);
     }
 
@@ -930,13 +933,13 @@ public class EmailService
         var subject = $"Your trade-in offer for the {brand} {model} is ready";
         var body = $@"
 <h2>Your offer is ready</h2>
-<p>We've reviewed your <strong>{brand} {model}</strong> and put together two offers:</p>
+<p>We've reviewed your <strong>{E(brand)} {E(model)}</strong> and put together two offers:</p>
 <ul>
     <li><strong>Cash:</strong> ${cashOffer:N2}</li>
     <li><strong>Store credit:</strong> ${creditOffer:N2} (higher value!)</li>
 </ul>
 <p>This offer expires on <strong>{expiresAt:MMMM d, yyyy}</strong>.</p>
-<p><a href=""{_frontendUrl}/trade-in/{requestId}"" style=""{ButtonStyle}"">Review your offer</a></p>
+<p><a href=""{E($"{_frontendUrl}/trade-in/{requestId}")}"" style=""{ButtonStyle}"">Review your offer</a></p>
 <p style=""color: {MutedColor}; font-size: 12px;"">Final offer subject to inspection. If condition differs, offer may be adjusted.</p>";
         await SendEmailAsync(toEmail, subject, body);
     }
@@ -951,17 +954,17 @@ public class EmailService
 <ol>
     <li>Tell us your return address on the trade-in page. It's where the guitar ships from, and where it comes back if anything falls through.</li>
     <li>We'll upload your prepaid shipping label within 1 business day of getting it.</li>
-    <li>Pack your <strong>{brand} {model}</strong> securely (case + box, plenty of padding).</li>
+    <li>Pack your <strong>{E(brand)} {E(model)}</strong> securely (case + box, plenty of padding).</li>
     <li>Drop it off at the carrier indicated on the label.</li>
 </ol>
-<p><a href=""{_frontendUrl}/trade-in/{requestId}"" style=""{ButtonStyle}"">Add your return address</a></p>";
+<p><a href=""{E($"{_frontendUrl}/trade-in/{requestId}")}"" style=""{ButtonStyle}"">Add your return address</a></p>";
         await SendEmailAsync(toEmail, subject, body);
     }
 
     public async Task SendTradeInLabelReadyAsync(string toEmail, string requestId, string brand, string model)
     {
         if (!_isEnabled || string.IsNullOrEmpty(toEmail)) return;
-        var guitar = System.Net.WebUtility.HtmlEncode($"{brand} {model}");
+        var guitar = E($"{brand} {model}");
         var subject = "Your prepaid shipping label is ready";
         var body = $@"
 <h2>Your label is ready</h2>
@@ -971,14 +974,13 @@ public class EmailService
     <li>Tape the label to the box and drop it off at the carrier shown on it.</li>
     <li>We'll email you when it arrives.</li>
 </ol>
-<p><a href=""{_frontendUrl}/trade-in/{requestId}"" style=""{ButtonStyle}"">Get your label</a></p>";
+<p><a href=""{E($"{_frontendUrl}/trade-in/{requestId}")}"" style=""{ButtonStyle}"">Get your label</a></p>";
         await SendEmailAsync(toEmail, subject, body);
     }
 
     public async Task SendTradeInReturnAddressAdminAsync(string requestId, string brand, string model, string userEmail, GuitarDb.API.Models.UserShippingAddress address, bool changed)
     {
         if (!_isEnabled || string.IsNullOrEmpty(_sellerEmail)) return;
-        string E(string? s) => System.Net.WebUtility.HtmlEncode(s ?? string.Empty);
         var guitar = E($"{brand} {model}");
         var subject = changed
             ? $"Trade-in return address changed: {brand} {model}"
@@ -988,7 +990,7 @@ public class EmailService
 <h2>{(changed ? "Return address changed" : "Offer accepted")}</h2>
 <p><strong>{E(userEmail)}</strong> {(changed ? "changed the return address" : "accepted the offer and gave a return address")} for their <strong>{guitar}</strong>.</p>
 <p>{E(address.FullName)}<br>{E(address.Line1)}<br>{line2}{E(address.City)}, {E(address.State)} {E(address.PostalCode)}<br>{E(address.Country)}</p>
-<p><a href=""{_frontendUrl}/admin/trade-ins/{requestId}"" style=""{ButtonStyle}"">Upload the prepaid label</a></p>";
+<p><a href=""{E($"{_frontendUrl}/admin/trade-ins/{requestId}")}"" style=""{ButtonStyle}"">Upload the prepaid label</a></p>";
         await SendEmailAsync(_sellerEmail, subject, body);
     }
 
@@ -998,7 +1000,7 @@ public class EmailService
         var subject = $"Trade-in offer declined: {brand} {model}";
         var body = $@"
 <h2>Offer Declined</h2>
-<p>The user <strong>{userEmail}</strong> declined the offer for their <strong>{brand} {model}</strong>.</p>
+<p>The user <strong>{E(userEmail)}</strong> declined the offer for their <strong>{E(brand)} {E(model)}</strong>.</p>
 <p>You can send a new offer if you want to try again.</p>";
         await SendEmailAsync(_sellerEmail, subject, body);
     }
@@ -1009,10 +1011,10 @@ public class EmailService
         var subject = $"Update on your trade-in: {brand} {model}";
         var reasonBlock = string.IsNullOrWhiteSpace(reason)
             ? string.Empty
-            : $"<p><strong>Reason:</strong> {System.Net.WebUtility.HtmlEncode(reason)}</p>";
+            : $"<p><strong>Reason:</strong> {E(reason)}</p>";
         var body = $@"
 <h2>We're unable to make an offer</h2>
-<p>Thanks for submitting your <strong>{brand} {model}</strong> for trade-in. After reviewing the details, we're not able to make an offer at this time.</p>
+<p>Thanks for submitting your <strong>{E(brand)} {E(model)}</strong> for trade-in. After reviewing the details, we're not able to make an offer at this time.</p>
 {reasonBlock}
 <p>You're welcome to submit other guitars in the future. Thanks for thinking of us!</p>";
         await SendEmailAsync(toEmail, subject, body);
@@ -1024,8 +1026,8 @@ public class EmailService
         var subject = "We got your guitar";
         var body = $@"
 <h2>Your guitar arrived</h2>
-<p>We received your <strong>{brand} {model}</strong> and are inspecting it now. We'll send you another update within 1–2 business days.</p>
-<p><a href=""{_frontendUrl}/trade-in/{requestId}"">View your trade-in</a></p>";
+<p>We received your <strong>{E(brand)} {E(model)}</strong> and are inspecting it now. We'll send you another update within 1–2 business days.</p>
+<p><a href=""{E($"{_frontendUrl}/trade-in/{requestId}")}"">View your trade-in</a></p>";
         await SendEmailAsync(toEmail, subject, body);
     }
 
@@ -1035,10 +1037,10 @@ public class EmailService
         var subject = "Your trade-in payment is on the way";
         var txnLine = string.IsNullOrEmpty(paypalTransactionId)
             ? string.Empty
-            : $"<p>PayPal transaction ID: <code>{paypalTransactionId}</code></p>";
+            : $"<p>PayPal transaction ID: <code>{E(paypalTransactionId)}</code></p>";
         var body = $@"
 <h2>Payment Sent</h2>
-<p>We've sent <strong>${amount:N2}</strong> via PayPal for your <strong>{brand} {model}</strong>.</p>
+<p>We've sent <strong>${amount:N2}</strong> via PayPal for your <strong>{E(brand)} {E(model)}</strong>.</p>
 {txnLine}
 <p>Thanks for trading with us!</p>";
         await SendEmailAsync(toEmail, subject, body);
@@ -1050,7 +1052,7 @@ public class EmailService
         var subject = "Your store credit is ready to spend";
         var body = $@"
 <h2>Store Credit Available</h2>
-<p>We've added <strong>${amount:N2}</strong> in store credit for your <strong>{brand} {model}</strong>. Your new balance is <strong>${newBalance:N2}</strong>.</p>
+<p>We've added <strong>${amount:N2}</strong> in store credit for your <strong>{E(brand)} {E(model)}</strong>. Your new balance is <strong>${newBalance:N2}</strong>.</p>
 <p>Apply it at checkout next time you shop.</p>
 <p><a href=""{_frontendUrl}/account/credit"" style=""{ButtonStyle}"">View credit balance</a></p>";
         await SendEmailAsync(toEmail, subject, body);
@@ -1086,13 +1088,13 @@ public class EmailService
 
         var subject = $"On hold for you: {listingTitle}";
         var payButton = depositRequired
-            ? $@"<p><a href=""{_frontendUrl}/deposit/{reservationId}"" style=""{ButtonStyle}"">Pay deposit — ${depositAmount:N2}</a></p>
+            ? $@"<p><a href=""{E($"{_frontendUrl}/deposit/{reservationId}")}"" style=""{ButtonStyle}"">Pay deposit — ${depositAmount:N2}</a></p>
 <p style=""color: {MutedColor}; font-size: 13px;"">This deposit is <strong>{(depositRefundable ? "refundable" : "non-refundable")}</strong>.</p>"
-            : $@"<p><a href=""{_frontendUrl}/listing/{listingId}"" style=""{ButtonStyle}"">View your hold</a></p>";
+            : $@"<p><a href=""{E($"{_frontendUrl}/listing/{listingId}")}"" style=""{ButtonStyle}"">View your hold</a></p>";
 
         var body = $@"
 <h2>We're holding this for you</h2>
-<p><strong>{listingTitle}</strong> is now reserved for you.</p>
+<p><strong>{E(listingTitle)}</strong> is now reserved for you.</p>
 
 <h3>Details</h3>
 <ul>
@@ -1124,7 +1126,7 @@ public class EmailService
         var subject = $"Deposit received — {listingTitle}";
         var body = $@"
 <h2>Deposit received</h2>
-<p>Thanks — your deposit is in and <strong>{listingTitle}</strong> is locked in for you.</p>
+<p>Thanks — your deposit is in and <strong>{E(listingTitle)}</strong> is locked in for you.</p>
 
 <h3>Receipt</h3>
 <ul>
@@ -1155,12 +1157,12 @@ public class EmailService
 
         var subject = $"Your hold expires soon — {listingTitle}";
         var cta = depositUnpaid
-            ? $@"<p><a href=""{_frontendUrl}/deposit/{reservationId}"" style=""{ButtonStyle}"">Pay deposit — ${depositAmount:N2}</a></p>"
+            ? $@"<p><a href=""{E($"{_frontendUrl}/deposit/{reservationId}")}"" style=""{ButtonStyle}"">Pay deposit — ${depositAmount:N2}</a></p>"
             : $@"<p><a href=""{_frontendUrl}/cart"" style=""{ButtonStyle}"">Complete purchase — ${balanceDue:N2}</a></p>";
 
         var body = $@"
 <h2>Your hold expires soon</h2>
-<p><strong>{listingTitle}</strong> is still reserved for you, but not for much longer.</p>
+<p><strong>{E(listingTitle)}</strong> is still reserved for you, but not for much longer.</p>
 <p>{ExpiryLine(expiresAt)}</p>
 {cta}
 <p>If you need more time, just reply to this email and we'll sort it out.</p>";
@@ -1176,7 +1178,7 @@ public class EmailService
         var subject = $"Your hold has expired — {listingTitle}";
         var body = $@"
 <h2>Your hold has expired</h2>
-<p>The hold on <strong>{listingTitle}</strong> has run out, and it's back available to everyone.</p>
+<p>The hold on <strong>{E(listingTitle)}</strong> has run out, and it's back available to everyone.</p>
 <p>If you're still interested, get in touch and we'll see what we can do.</p>
 <p><a href=""{_frontendUrl}"" style=""{ButtonStyle}"">Browse the shop</a></p>";
 
@@ -1191,7 +1193,7 @@ public class EmailService
         var subject = $"Your hold has been cancelled — {listingTitle}";
         var body = $@"
 <h2>Your hold has been cancelled</h2>
-<p>The hold on <strong>{listingTitle}</strong> has been cancelled.</p>
+<p>The hold on <strong>{E(listingTitle)}</strong> has been cancelled.</p>
 <p>If you have questions, just reply to this email and we'll help.</p>";
 
         await SendEmailAsync(toEmail, subject, body);
@@ -1212,9 +1214,9 @@ public class EmailService
         var body = $@"
 <h2>Deposit received</h2>
 <ul>
-    <li><strong>Listing:</strong> {listingTitle}</li>
-    <li><strong>Customer:</strong> {customerName} ({customerEmail})</li>
-    <li><strong>Deposit:</strong> ${depositPaid:N2} via {paymentMethod}</li>
+    <li><strong>Listing:</strong> {E(listingTitle)}</li>
+    <li><strong>Customer:</strong> {E(customerName)} ({E(customerEmail)})</li>
+    <li><strong>Deposit:</strong> ${depositPaid:N2} via {E(paymentMethod)}</li>
     <li><strong>Balance due:</strong> ${balanceDue:N2}</li>
 </ul>
 <p><a href=""{_frontendUrl}/admin/reservations"">Open reservations</a></p>";
@@ -1229,7 +1231,7 @@ public class EmailService
 
         var subject = $"{rows.Count} hold{(rows.Count == 1 ? "" : "s")} expiring within 48 hours";
         var listItems = string.Join("", rows.Select(r =>
-            $"<li><strong>{r.Title}</strong> — {r.Customer} — expires {(r.ExpiresAt.HasValue ? r.ExpiresAt.Value.ToString("MMM d, yyyy HH:mm") + " UTC" : "n/a")} — balance ${r.BalanceDue:N2}</li>"));
+            $"<li><strong>{E(r.Title)}</strong> — {E(r.Customer)} — expires {(r.ExpiresAt.HasValue ? r.ExpiresAt.Value.ToString("MMM d, yyyy HH:mm") + " UTC" : "n/a")} — balance ${r.BalanceDue:N2}</li>"));
 
         var body = $@"
 <h2>Holds expiring within 48 hours</h2>
@@ -1250,10 +1252,10 @@ public class EmailService
 <h2>Reservation needs review</h2>
 <p>A reservation with money attached needs your decision. It has <strong>not</strong> been released automatically.</p>
 <ul>
-    <li><strong>Listing:</strong> {listingTitle}</li>
-    <li><strong>Customer:</strong> {customerName}</li>
+    <li><strong>Listing:</strong> {E(listingTitle)}</li>
+    <li><strong>Customer:</strong> {E(customerName)}</li>
     <li><strong>Deposit paid:</strong> ${depositPaid:N2}</li>
-    <li><strong>Reason:</strong> {reason}</li>
+    <li><strong>Reason:</strong> {E(reason)}</li>
 </ul>
 <p>Extend it, refund the deposit, or keep it — your call.</p>
 <p><a href=""{_frontendUrl}/admin/reservations"">Open reservations</a></p>";
@@ -1265,9 +1267,9 @@ public class EmailService
     {
         return carrier.ToUpper() switch
         {
-            "UPS" => $"https://www.ups.com/track?tracknum={trackingNumber}",
-            "USPS" => $"https://tools.usps.com/go/TrackConfirmAction?tLabels={trackingNumber}",
-            "FEDEX" => $"https://www.fedex.com/fedextrack/?trknbr={trackingNumber}",
+            "UPS" => $"https://www.ups.com/track?tracknum={Uri.EscapeDataString(trackingNumber)}",
+            "USPS" => $"https://tools.usps.com/go/TrackConfirmAction?tLabels={Uri.EscapeDataString(trackingNumber)}",
+            "FEDEX" => $"https://www.fedex.com/fedextrack/?trknbr={Uri.EscapeDataString(trackingNumber)}",
             _ => null
         };
     }

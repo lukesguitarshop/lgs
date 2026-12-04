@@ -43,6 +43,18 @@ public class DepositService
             return existing;
         }
 
+        // The session has to be the one opened for this hold's deposit. Any other paid
+        // session (a cheaper guitar, a smaller deposit on another hold) proves nothing here.
+        session.Metadata.TryGetValue("order_type", out var orderType);
+        session.Metadata.TryGetValue("reservation_id", out var sessionReservationId);
+        if (orderType != OrderType.Deposit || sessionReservationId != reservationId)
+        {
+            _logger.LogError(
+                "Session {SessionId} is not the deposit session for reservation {ReservationId}; refusing to record it",
+                session.Id, reservationId);
+            return null;
+        }
+
         var reservation = await _mongoDbService.GetReservationByIdAsync(reservationId);
         if (reservation == null)
         {
@@ -58,6 +70,25 @@ public class DepositService
             _logger.LogError(
                 "Deposit session {SessionId} references unknown listing {ListingId}",
                 session.Id, reservation.ListingId);
+            return null;
+        }
+
+        // The money is taken by now, so a mismatch is not thrown away: the hold is flagged
+        // for the shop to sort out (apply by hand or refund) and nothing is applied.
+        var paid = (session.AmountTotal ?? 0) / 100m;
+        if (!reservation.IsActive || reservation.Status == ReservationStatus.DepositPaid)
+        {
+            await _mongoDbService.FlagReservationForReviewAsync(reservation.Id!,
+                $"Stripe session {session.Id} paid ${paid:N2} as a deposit, but this hold was " +
+                $"{(reservation.IsActive ? "already marked deposit-paid" : "no longer active")}. Refund or apply it by hand.");
+            return null;
+        }
+
+        if (Math.Abs(paid - reservation.DepositAmount) > 0.01m)
+        {
+            await _mongoDbService.FlagReservationForReviewAsync(reservation.Id!,
+                $"Stripe session {session.Id} paid ${paid:N2}, but the deposit on this hold is " +
+                $"${reservation.DepositAmount:N2}. Refund or apply it by hand.");
             return null;
         }
 

@@ -10,6 +10,10 @@ on:
   workflow_dispatch:
 
 # One deploy at a time; a newer push waits for the running deploy rather than cancelling it.
+# The job only reads the repository; it gets no write access to it.
+permissions:
+  contents: read
+
 concurrency:
   group: deploy-backend
   cancel-in-progress: false
@@ -19,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # v1 (1.6), pinned so a change upstream cannot run with the deploy token
       - name: Deploy to Fly.io
         working-directory: backend/GuitarDb.API
         run: flyctl deploy --remote-only

@@ -1,3 +1,4 @@
+import { jsonLdHtml } from '@/lib/json-ld';
 import { brandPath, extractBrand, listingPath } from '@/lib/seo';
 
 interface Listing {
@@ -38,7 +39,7 @@ export function BreadcrumbJsonLd({ listing }: { listing: Listing }) {
   return (
     <script
       type="application/ld+json"
-      dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      dangerouslySetInnerHTML={{ __html: jsonLdHtml(jsonLd) }}
     />
   );
 }

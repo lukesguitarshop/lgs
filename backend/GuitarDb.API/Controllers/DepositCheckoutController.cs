@@ -265,8 +265,36 @@ public class DepositCheckoutController : ControllerBase
             using var client = new HttpClient();
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
 
+            // Checked before any money moves: the PayPal order must be the one opened for
+            // this hold's deposit, for the deposit's amount. Otherwise a cheap, unrelated
+            // PayPal payment could be presented here and counted as the whole deposit.
+            var lookup = await client.GetAsync(
+                $"{PayPalBaseUrl()}/v2/checkout/orders/{Uri.EscapeDataString(request.OrderId)}");
+            if (!lookup.IsSuccessStatusCode)
+            {
+                return BadRequest(new { error = "Failed to capture PayPal payment" });
+            }
+
+            var lookedUp = JsonSerializer.Deserialize<JsonElement>(await lookup.Content.ReadAsStringAsync());
+            var unit = lookedUp.GetProperty("purchase_units")[0];
+            var lookedUpCustomId = unit.TryGetProperty("custom_id", out var customIdJson) ? customIdJson.GetString() : null;
+            var lookedUpAmount = unit.GetProperty("amount");
+            decimal.TryParse(lookedUpAmount.GetProperty("value").GetString(),
+                System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var lookedUpValue);
+            var lookedUpCurrency = lookedUpAmount.GetProperty("currency_code").GetString();
+
+            if (lookedUpCustomId != $"deposit|{reservationId}|{reservation!.UserId}"
+                || Math.Abs(lookedUpValue - reservation.DepositAmount) > 0.01m
+                || !string.Equals(lookedUpCurrency, listing!.Currency, StringComparison.OrdinalIgnoreCase))
+            {
+                _logger.LogWarning(
+                    "PayPal order {PayPalOrderId} does not match the deposit on reservation {ReservationId}; not captured",
+                    request.OrderId, reservationId);
+                return BadRequest(new { error = "This PayPal payment doesn't match the deposit on this hold." });
+            }
+
             var response = await client.PostAsync(
-                $"{PayPalBaseUrl()}/v2/checkout/orders/{request.OrderId}/capture",
+                $"{PayPalBaseUrl()}/v2/checkout/orders/{Uri.EscapeDataString(request.OrderId)}/capture",
                 new StringContent("{}", Encoding.UTF8, "application/json"));
 
             var body = await response.Content.ReadAsStringAsync();

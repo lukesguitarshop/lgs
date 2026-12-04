@@ -2,6 +2,7 @@ using GuitarDb.API.Models;
 using GuitarDb.API.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using MongoDB.Bson;
 using System.Security.Claims;
 
@@ -35,6 +36,7 @@ public class AuthController : ControllerBase
     /// Register a new user account
     /// </summary>
     [HttpPost("register")]
+    [EnableRateLimiting("auth")]
     public async Task<IActionResult> Register([FromBody] RegisterRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.Email) ||
@@ -44,9 +46,9 @@ public class AuthController : ControllerBase
             return BadRequest(new { error = "Email, password, and full name are required" });
         }
 
-        if (request.Password.Length < 6)
+        if (request.Password.Length < 8)
         {
-            return BadRequest(new { error = "Password must be at least 6 characters" });
+            return BadRequest(new { error = "Password must be at least 8 characters" });
         }
 
         if (request.FullName.Trim().Length > 40)
@@ -62,6 +64,14 @@ public class AuthController : ControllerBase
             // If user exists but is not verified, resend verification email
             if (!existingUser.EmailVerified)
             {
+                // Nobody has proved they own this address yet, so the latest sign-up wins.
+                // Otherwise a stranger could register someone else's email with a password
+                // of their own choosing, wait for the real owner to sign up and click the
+                // verification link, and then sign in to the owner's account.
+                existingUser.PasswordHash = _authService.HashPassword(request.Password);
+                existingUser.FullName = CleanName(request.FullName);
+                await _mongoDbService.UpdateUserAsync(existingUser.Id!, existingUser);
+
                 var newVerificationToken = await _mongoDbService.CreateEmailVerificationTokenAsync(existingUser.Id!);
                 var frontendUrl = _configuration["FrontendUrl"] ?? "http://localhost:3000";
                 var newVerificationLink = $"{frontendUrl}/verify-email?token={newVerificationToken.Token}";
@@ -80,7 +90,7 @@ public class AuthController : ControllerBase
         {
             Email = email,
             PasswordHash = _authService.HashPassword(request.Password),
-            FullName = request.FullName.Trim(),
+            FullName = CleanName(request.FullName),
             IsGuest = false,
             EmailVerified = false
         };
@@ -127,6 +137,7 @@ public class AuthController : ControllerBase
     /// Login with email and password
     /// </summary>
     [HttpPost("login")]
+    [EnableRateLimiting("auth")]
     public async Task<IActionResult> Login([FromBody] LoginRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrWhiteSpace(request.Password))
@@ -248,7 +259,7 @@ public class AuthController : ControllerBase
             {
                 return BadRequest(new { error = "Full name must be 40 characters or less" });
             }
-            user.FullName = request.FullName.Trim();
+            user.FullName = CleanName(request.FullName);
         }
 
         if (request.RemoveShippingAddress)
@@ -271,9 +282,9 @@ public class AuthController : ControllerBase
 
         if (!string.IsNullOrWhiteSpace(request.NewPassword))
         {
-            if (request.NewPassword.Length < 6)
+            if (request.NewPassword.Length < 8)
             {
-                return BadRequest(new { error = "Password must be at least 6 characters" });
+                return BadRequest(new { error = "Password must be at least 8 characters" });
             }
 
             if (!user.IsGuest && string.IsNullOrWhiteSpace(request.CurrentPassword))
@@ -290,6 +301,8 @@ public class AuthController : ControllerBase
             }
 
             user.PasswordHash = _authService.HashPassword(request.NewPassword);
+            // Every token issued before now stops working, on every device.
+            user.PasswordChangedAt = DateTime.UtcNow;
         }
 
         await _mongoDbService.UpdateUserAsync(userId, user);
@@ -312,8 +325,23 @@ public class AuthController : ControllerBase
             await _mongoDbService.LogActivityAsync(userId, "profile_updated", "Updated their name");
         }
 
-        return Ok(MapToUserDto(user));
+        var dto = MapToUserDto(user);
+        if (!string.IsNullOrWhiteSpace(request.NewPassword) && User.FindFirst("impersonated_by") == null)
+        {
+            // The token this request came in on has just been invalidated along with all
+            // the others; hand back a fresh one so this device stays signed in.
+            dto.Token = _authService.GenerateJwtToken(user);
+        }
+
+        return Ok(dto);
     }
+
+    /// <summary>
+    /// Trims a display name and drops control characters. A line break in a name would
+    /// otherwise end up in email subjects, where it makes the send fail silently.
+    /// </summary>
+    private static string CleanName(string name) =>
+        new string(name.Where(c => !char.IsControl(c)).ToArray()).Trim();
 
     /// <summary>
     /// Get user's order history
@@ -458,6 +486,7 @@ public class AuthController : ControllerBase
     /// Request password reset email
     /// </summary>
     [HttpPost("forgot-password")]
+    [EnableRateLimiting("email")]
     public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.Email))
@@ -492,6 +521,7 @@ public class AuthController : ControllerBase
     /// Reset password with token
     /// </summary>
     [HttpPost("reset-password")]
+    [EnableRateLimiting("auth")]
     public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.Token))
@@ -504,9 +534,9 @@ public class AuthController : ControllerBase
             return BadRequest(new { error = "New password is required" });
         }
 
-        if (request.NewPassword.Length < 6)
+        if (request.NewPassword.Length < 8)
         {
-            return BadRequest(new { error = "Password must be at least 6 characters" });
+            return BadRequest(new { error = "Password must be at least 8 characters" });
         }
 
         var resetToken = await _mongoDbService.GetPasswordResetTokenAsync(request.Token);
@@ -538,6 +568,7 @@ public class AuthController : ControllerBase
     /// Verify email with token
     /// </summary>
     [HttpPost("verify-email")]
+    [EnableRateLimiting("auth")]
     public async Task<IActionResult> VerifyEmail([FromBody] VerifyEmailRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.Token))
@@ -578,6 +609,7 @@ public class AuthController : ControllerBase
     /// Resend verification email
     /// </summary>
     [HttpPost("resend-verification")]
+    [EnableRateLimiting("email")]
     public async Task<IActionResult> ResendVerification([FromBody] ResendVerificationRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.Email))
@@ -694,6 +726,9 @@ public class AuthResponse
 
 public class UserDto
 {
+    /// <summary>Only set right after a password change: the replacement sign-in token.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Token { get; set; }
     public string Id { get; set; } = string.Empty;
     public string? Email { get; set; }
     public string FullName { get; set; } = string.Empty;

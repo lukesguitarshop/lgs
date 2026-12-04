@@ -442,7 +442,9 @@ export function SweetwaterDealFinderTab() {
             <div className="flex flex-wrap gap-1.5">
               <button
                 onClick={() => {
-                  deals.filter(d => d.sweetwaterLink).forEach(d => window.open(d.sweetwaterLink!, '_blank'));
+                  deals
+                    .filter(d => d.sweetwaterLink && /^https:\/\//i.test(d.sweetwaterLink))
+                    .forEach(d => window.open(d.sweetwaterLink!, '_blank', 'noopener'));
                 }}
                 disabled={loading}
                 className={ghostBtn}

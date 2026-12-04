@@ -520,8 +520,9 @@ export default function ListingDetail({ listing }: ListingDetailProps) {
     if (!listing.description) return;
 
     // Convert HTML to formatted plain text
-    const tempDiv = document.createElement('div');
-    tempDiv.innerHTML = listing.description;
+    // Parsed into a separate, inert document: nothing in it loads or runs, unlike
+    // markup assigned to an element of this page.
+    const tempDiv = new DOMParser().parseFromString(listing.description, 'text/html').body;
 
     // Replace block elements with newlines for proper formatting
     const blockElements = tempDiv.querySelectorAll('p, br, li, h1, h2, h3, h4, h5, h6, div');

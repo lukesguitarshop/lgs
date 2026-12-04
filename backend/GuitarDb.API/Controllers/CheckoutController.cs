@@ -2,6 +2,7 @@ using GuitarDb.API.DTOs;
 using GuitarDb.API.Models;
 using GuitarDb.API.Services;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Stripe;
 using Stripe.Checkout;
 using System.Globalization;
@@ -24,6 +25,7 @@ public class CheckoutController : ControllerBase
     private readonly DepositService _depositService;
     private readonly InPersonCheckoutService _inPersonCheckout;
     private readonly StripePayoutService _stripePayout;
+    private readonly IWebHostEnvironment _environment;
 
     public CheckoutController(
         MongoDbService mongoDbService,
@@ -33,9 +35,11 @@ public class CheckoutController : ControllerBase
         ReservationService reservationService,
         DepositService depositService,
         InPersonCheckoutService inPersonCheckout,
-        StripePayoutService stripePayout)
+        StripePayoutService stripePayout,
+        IWebHostEnvironment environment)
     {
         _stripePayout = stripePayout;
+        _environment = environment;
         _mongoDbService = mongoDbService;
         _configuration = configuration;
         _logger = logger;
@@ -94,6 +98,51 @@ public class CheckoutController : ControllerBase
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Runs once an order has been written, for every way an order gets written (the
+    /// success page, the Stripe webhook, PayPal capture). Spends the store credit the
+    /// checkout was priced with, and compares what was actually paid against what the
+    /// order is worth. The money is already taken by now, so nothing is refused: an order
+    /// that does not add up is held as "pending" with a note for the shop to look at
+    /// before anything ships.
+    /// </summary>
+    private async Task SettleCreditAndReviewAsync(
+        Order order, List<MyListing> listingsBeforeSale, decimal expectedCharge, decimal actualCharge, string creditReference)
+    {
+        var problems = new List<string>();
+
+        if (order.StoreCreditApplied > 0)
+        {
+            // The debit only succeeds while the balance covers it, so credit that was
+            // priced into several open checkouts is spent by the first and missed here.
+            var debited = order.UserId != null && await _mongoDbService.DebitUserStoreCreditAsync(
+                order.UserId, order.StoreCreditApplied, creditReference, null);
+            if (!debited)
+            {
+                problems.Add($"${order.StoreCreditApplied:N2} of store credit was taken off the price but could not be debited (the balance no longer covered it).");
+            }
+        }
+
+        expectedCharge = Math.Max(0m, expectedCharge);
+        if (actualCharge < expectedCharge - 0.01m)
+        {
+            problems.Add($"The buyer paid ${actualCharge:N2} but ${expectedCharge:N2} was due at the time the order was recorded.");
+        }
+
+        foreach (var sold in listingsBeforeSale.Where(l => l.Disabled))
+        {
+            problems.Add($"\"{sold.ListingTitle}\" was already marked sold when this payment arrived.");
+        }
+
+        if (problems.Count == 0 || order.Id == null) return;
+
+        var note = "NEEDS REVIEW before shipping: " + string.Join(" ", problems);
+        _logger.LogError("Order {OrderId} held for review: {Note}", order.Id, note);
+        await _mongoDbService.HoldOrderForReviewAsync(order.Id, note);
+        order.Status = "pending";
+        order.AdminNotes = note;
     }
 
     private record AppliedDiscount(string Code, decimal PercentOff, decimal Amount);
@@ -168,6 +217,7 @@ public class CheckoutController : ControllerBase
     /// started. The same check runs again when the payment is created.
     /// </summary>
     [HttpPost("discount/quote")]
+    [EnableRateLimiting("public-write")]
     public async Task<IActionResult> QuoteDiscount([FromBody] DiscountQuoteRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.Code))
@@ -313,6 +363,19 @@ public class CheckoutController : ControllerBase
         if (listings.Count == 0)
         {
             return BadRequest(new { error = "No valid listings found" });
+        }
+
+        // A sold or hidden guitar still exists as a record, so its id alone must not be
+        // enough to open a payment for it.
+        if (listings.Any(l => l.Disabled))
+        {
+            return BadRequest(new { error = "One of the guitars in your cart has already sold. Please remove it and try again." });
+        }
+
+        // Every listing is one guitar; a quantity from the browser is never used.
+        foreach (var item in request.Items)
+        {
+            item.Quantity = 1;
         }
 
         var listingMap = listings.ToDictionary(l => l.Id!, l => l);
@@ -526,7 +589,7 @@ public class CheckoutController : ControllerBase
                 Expand = new List<string> { "payment_intent", "customer_details" }
             });
 
-            if (session.PaymentStatus != "paid")
+            if (session.PaymentStatus != "paid" && session.PaymentStatus != "no_payment_required")
             {
                 return BadRequest(new { error = "Payment not completed" });
             }
@@ -540,6 +603,20 @@ public class CheckoutController : ControllerBase
                 return inPersonOrder == null
                     ? BadRequest(new { error = "Could not record this sale." })
                     : Ok(new { success = true, message = "In-person sale recorded", orderId = inPersonOrder.Id });
+            }
+
+            // A deposit session also carries listing_ids, but it paid for the deposit
+            // only. It is settled as a deposit and never as the sale of the guitar.
+            if (session.Metadata.TryGetValue("order_type", out var completeOrderType)
+                && completeOrderType == OrderType.Deposit)
+            {
+                session.Metadata.TryGetValue("reservation_id", out var depositReservationId);
+                var depositOrder = string.IsNullOrEmpty(depositReservationId)
+                    ? null
+                    : await _depositService.SettleStripeDepositSessionAsync(session, depositReservationId);
+                return depositOrder == null
+                    ? BadRequest(new { error = "Could not record this deposit. Please contact us." })
+                    : Ok(new { success = true, message = "Deposit recorded", orderId = depositOrder.Id });
             }
 
             if (!session.Metadata.TryGetValue("listing_ids", out var listingIdsString))
@@ -618,25 +695,20 @@ public class CheckoutController : ControllerBase
             // Apply store credit debit if metadata indicates credit was used
             session.Metadata.TryGetValue("store_credit_applied", out var creditAppliedStr);
             session.Metadata.TryGetValue("store_credit_id", out var creditIdStr);
-            decimal.TryParse(creditAppliedStr, out var creditApplied);
+            decimal.TryParse(creditAppliedStr, NumberStyles.Number, CultureInfo.InvariantCulture, out var creditApplied);
             order.StoreCreditApplied = creditApplied;
             order.StoreCreditId = string.IsNullOrEmpty(creditIdStr) ? null : creditIdStr;
-
-            if (creditApplied > 0 && userId != null)
-            {
-                var ok = await _mongoDbService.DebitUserStoreCreditAsync(
-                    userId, creditApplied, $"order {order.StripeSessionId}", null);
-                if (!ok)
-                {
-                    _logger.LogWarning("Store credit debit failed for user {User} amount {Amount}", userId, creditApplied);
-                    // Continue anyway — order should still go through; we'll reconcile manually.
-                }
-            }
 
             ReadDiscountFromMetadata(session.Metadata, order);
 
             await _mongoDbService.CreateOrderAsync(order);
             _logger.LogInformation("Created order {OrderId} for session {SessionId}", order.Id, session.Id);
+
+            await SettleCreditAndReviewAsync(
+                order, listings,
+                expectedCharge: totalAmount - order.DiscountAmount - creditApplied,
+                actualCharge: (session.AmountTotal ?? 0) / 100m,
+                creditReference: $"order {order.StripeSessionId}");
 
             await RecordDiscountRedemptionAsync(order);
 
@@ -787,6 +859,19 @@ public class CheckoutController : ControllerBase
         if (listings.Count == 0)
         {
             return BadRequest(new { error = "No valid listings found" });
+        }
+
+        // A sold or hidden guitar still exists as a record, so its id alone must not be
+        // enough to open a payment for it.
+        if (listings.Any(l => l.Disabled))
+        {
+            return BadRequest(new { error = "One of the guitars in your cart has already sold. Please remove it and try again." });
+        }
+
+        // Every listing is one guitar; a quantity from the browser is never used.
+        foreach (var item in request.Items)
+        {
+            item.Quantity = 1;
         }
 
         var listingMap = listings.ToDictionary(l => l.Id!, l => l);
@@ -1001,8 +1086,26 @@ public class CheckoutController : ControllerBase
 
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
 
+            // Looked at before any money moves: a PayPal order opened for a deposit is not
+            // a purchase and is turned away here, uncaptured.
+            var lookup = await client.GetAsync($"{baseUrl}/v2/checkout/orders/{Uri.EscapeDataString(request.OrderId)}");
+            if (!lookup.IsSuccessStatusCode)
+            {
+                return BadRequest(new { error = "Failed to capture PayPal payment" });
+            }
+            var lookedUp = JsonSerializer.Deserialize<JsonElement>(await lookup.Content.ReadAsStringAsync());
+            var lookedUpCustomId = lookedUp.TryGetProperty("purchase_units", out var lookedUpUnits)
+                    && lookedUpUnits.GetArrayLength() > 0
+                    && lookedUpUnits[0].TryGetProperty("custom_id", out var lookedUpCustom)
+                ? lookedUpCustom.GetString() ?? ""
+                : "";
+            if (lookedUpCustomId.StartsWith("deposit|", StringComparison.Ordinal))
+            {
+                return BadRequest(new { error = "This payment is a deposit. Please finish it from the deposit page." });
+            }
+
             var content = new StringContent("{}", Encoding.UTF8, "application/json");
-            var response = await client.PostAsync($"{baseUrl}/v2/checkout/orders/{request.OrderId}/capture", content);
+            var response = await client.PostAsync($"{baseUrl}/v2/checkout/orders/{Uri.EscapeDataString(request.OrderId)}/capture", content);
             var responseBody = await response.Content.ReadAsStringAsync();
 
             if (!response.IsSuccessStatusCode)
@@ -1038,7 +1141,7 @@ public class CheckoutController : ControllerBase
             var parts = customId.Split('|');
             if (parts.Length >= 1) { userId = string.IsNullOrEmpty(parts[0]) ? null : parts[0]; }
             if (parts.Length >= 2) { listingIdsString = parts[1]; }
-            if (parts.Length >= 3) { decimal.TryParse(parts[2], out storeCreditApplied); }
+            if (parts.Length >= 3) { decimal.TryParse(parts[2], NumberStyles.Number, CultureInfo.InvariantCulture, out storeCreditApplied); }
             if (parts.Length >= 5 && !string.IsNullOrEmpty(parts[4])
                 && decimal.TryParse(parts[3], NumberStyles.Number, CultureInfo.InvariantCulture, out var parsedDiscount)
                 && parsedDiscount > 0m)
@@ -1148,16 +1251,21 @@ public class CheckoutController : ControllerBase
                 ReservationIds = reservationIds
             };
 
-            if (storeCreditApplied > 0 && userId != null)
-            {
-                var ok = await _mongoDbService.DebitUserStoreCreditAsync(
-                    userId, storeCreditApplied, $"order {request.OrderId}", null);
-                if (!ok)
-                    _logger.LogWarning("Store credit debit failed for user {User} amount {Amount}", userId, storeCreditApplied);
-            }
-
             await _mongoDbService.CreateOrderAsync(order);
             _logger.LogInformation("Created order {OrderId} for PayPal order {PayPalOrderId}", order.Id, request.OrderId);
+
+            decimal capturedAmount = 0m;
+            if (purchaseUnit.GetProperty("payments").GetProperty("captures")[0].TryGetProperty("amount", out var capturedAmountJson)
+                && capturedAmountJson.TryGetProperty("value", out var capturedValueJson))
+            {
+                decimal.TryParse(capturedValueJson.GetString(), NumberStyles.Number, CultureInfo.InvariantCulture, out capturedAmount);
+            }
+
+            await SettleCreditAndReviewAsync(
+                order, listings,
+                expectedCharge: CheckoutTotals.Compute(totalAmount, discountAmount, storeCreditApplied, payPal: true).AmountDue,
+                actualCharge: capturedAmount,
+                creditReference: $"order {request.OrderId}");
 
             await RecordDiscountRedemptionAsync(order);
 
@@ -1353,7 +1461,15 @@ public class CheckoutController : ControllerBase
         var json = await new StreamReader(HttpContext.Request.Body).ReadToEndAsync();
         var webhookSecret = _configuration["Stripe:WebhookSecret"];
 
-        // If no webhook secret configured, skip signature verification (for testing)
+        // Unsigned events are only accepted on a developer's own machine. Anywhere else a
+        // missing secret is a misconfiguration, and the endpoint refuses instead of
+        // believing whatever is posted to it.
+        if (string.IsNullOrEmpty(webhookSecret) && !_environment.IsDevelopment())
+        {
+            _logger.LogError("Stripe webhook secret is not configured; refusing the webhook");
+            return StatusCode(StatusCodes.Status500InternalServerError);
+        }
+
         Event stripeEvent;
         if (!string.IsNullOrEmpty(webhookSecret))
         {
@@ -1404,7 +1520,7 @@ public class CheckoutController : ControllerBase
                 Expand = new List<string> { "payment_intent" }
             });
 
-            if (expandedSession.PaymentStatus != "paid")
+            if (expandedSession.PaymentStatus != "paid" && expandedSession.PaymentStatus != "no_payment_required")
             {
                 _logger.LogWarning("Webhook: Payment not completed for session {SessionId}", session.Id);
                 return Ok();
@@ -1510,10 +1626,24 @@ public class CheckoutController : ControllerBase
                 ReservationIds = webhookReservationIds
             };
 
+            // Same settlement as the success page, so store credit is spent whichever of
+            // the two records the order.
+            expandedSession.Metadata.TryGetValue("store_credit_applied", out var webhookCreditText);
+            expandedSession.Metadata.TryGetValue("store_credit_id", out var webhookCreditId);
+            decimal.TryParse(webhookCreditText, NumberStyles.Number, CultureInfo.InvariantCulture, out var webhookCredit);
+            order.StoreCreditApplied = webhookCredit;
+            order.StoreCreditId = string.IsNullOrEmpty(webhookCreditId) ? null : webhookCreditId;
+
             ReadDiscountFromMetadata(expandedSession.Metadata, order);
 
             await _mongoDbService.CreateOrderAsync(order);
             _logger.LogInformation("Webhook: Created order {OrderId} for session {SessionId}", order.Id, session.Id);
+
+            await SettleCreditAndReviewAsync(
+                order, listings,
+                expectedCharge: totalAmount - order.DiscountAmount - webhookCredit,
+                actualCharge: (expandedSession.AmountTotal ?? 0) / 100m,
+                creditReference: $"order {order.StripeSessionId}");
 
             await RecordDiscountRedemptionAsync(order);
 
