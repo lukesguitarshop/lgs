@@ -843,7 +843,12 @@ export default function TransactionsTab() {
 
       {/* Add/Edit Transaction Dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+        {/* No autofocus: the first field is the date, and focusing it on a phone
+            throws the date picker up before the form has even been seen. */}
+        <DialogContent
+          className="max-w-lg max-h-[90vh] overflow-y-auto"
+          onOpenAutoFocus={(e) => e.preventDefault()}
+        >
           <DialogHeader>
             <DialogTitle>
               {editingTransaction ? 'Edit Transaction' : 'Add Transaction'}
@@ -854,12 +859,22 @@ export default function TransactionsTab() {
             {/* Date */}
             <div className="space-y-1">
               <Label htmlFor="txn-date">Date</Label>
-              <Input
-                id="txn-date"
-                type="date"
-                value={form.date}
-                onChange={(e) => handleFormChange('date', e.target.value)}
-              />
+              <div className="flex gap-2">
+                <Input
+                  id="txn-date"
+                  type="date"
+                  value={form.date}
+                  onChange={(e) => handleFormChange('date', e.target.value)}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-12 shrink-0 md:h-9"
+                  onClick={() => handleFormChange('date', toLocalDateInput())}
+                >
+                  Today
+                </Button>
+              </div>
             </div>
 
             {/* Guitar Name */}
