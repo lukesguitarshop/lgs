@@ -697,6 +697,16 @@ public class MongoDbService
         return await _ordersCollection.Find(filter).FirstOrDefaultAsync();
     }
 
+    /// <summary>The most recent sale (not a deposit payment) that included this listing.</summary>
+    public async Task<Order?> GetLatestSaleOrderForListingAsync(string listingId)
+    {
+        var filter = Builders<Order>.Filter.ElemMatch(o => o.Items, i => i.ListingId == listingId)
+            & Builders<Order>.Filter.Ne(o => o.OrderType, OrderType.Deposit);
+        return await _ordersCollection.Find(filter)
+            .SortByDescending(o => o.CreatedAt)
+            .FirstOrDefaultAsync();
+    }
+
     public async Task<Order?> GetOrderByPayPalOrderIdAsync(string paypalOrderId)
     {
         var filter = Builders<Order>.Filter.Eq(o => o.PayPalOrderId, paypalOrderId);
@@ -3301,6 +3311,38 @@ public class MongoDbService
                 await _transactionsCollection.InsertOneAsync(created);
             }
         }
+    }
+
+    /// <summary>
+    /// Website sales still flagged for the admin that have no revenue yet: the rows the
+    /// Stripe payout catch-up tries to fill.
+    /// </summary>
+    public async Task<List<Transaction>> GetSiteTransactionsMissingRevenueAsync() =>
+        await _transactionsCollection
+            .Find(t => t.NeedsReview
+                && t.Revenue == null
+                && t.ListingId != null
+                && t.TransactionType == "sold"
+                && t.SoldVia == "lukesguitarshop.com")
+            .ToListAsync();
+
+    /// <summary>
+    /// Sets revenue on the transaction linked to a listing, but only while it is empty,
+    /// so a figure the admin entered is never overwritten. The row stays flagged for
+    /// review: shipping cost and profit are still the admin's to finish.
+    /// Returns true when a revenue was written.
+    /// </summary>
+    public async Task<bool> SetTransactionRevenueIfEmptyAsync(string listingId, string? listingTitle, decimal revenue)
+    {
+        var txn = await GetTransactionByListingIdAsync(listingId, listingTitle);
+        if (txn == null) return false;
+
+        var update = Builders<Transaction>.Update
+            .Set(t => t.Revenue, revenue)
+            .Set(t => t.UpdatedAt, DateTime.UtcNow);
+        var result = await _transactionsCollection.UpdateOneAsync(
+            t => t.Id == txn.Id && t.Revenue == null, update);
+        return result.ModifiedCount > 0;
     }
 
     public async Task CreateTransactionAsync(Transaction transaction) =>

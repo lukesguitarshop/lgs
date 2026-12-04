@@ -22,6 +22,7 @@ public class AdminController : ControllerBase
     private readonly SweetwaterDealFinderService _sweetwaterDealFinderService;
     private readonly AuthService _authService;
     private readonly SoldPriceService _soldPriceService;
+    private readonly StripePayoutService _stripePayout;
 
     public AdminController(
         ILogger<AdminController> logger,
@@ -33,8 +34,10 @@ public class AdminController : ControllerBase
         DealFinderService dealFinderService,
         SweetwaterDealFinderService sweetwaterDealFinderService,
         AuthService authService,
-        SoldPriceService soldPriceService)
+        SoldPriceService soldPriceService,
+        StripePayoutService stripePayout)
     {
+        _stripePayout = stripePayout;
         _authService = authService;
         _soldPriceService = soldPriceService;
         _logger = logger;
@@ -2488,6 +2491,10 @@ public class AdminController : ControllerBase
     {
         try
         {
+            // Catch up any website sale whose Stripe payout was not filled when it sold.
+            // Never throws; a failure just leaves the revenue blank for the next load.
+            await _stripePayout.FillMissingRevenueAsync();
+
             var transactions = await _mongoDbService.GetTransactionsAsync(year, month);
             return Ok(transactions.Select(t => new
             {

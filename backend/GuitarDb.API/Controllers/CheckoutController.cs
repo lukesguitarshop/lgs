@@ -23,6 +23,7 @@ public class CheckoutController : ControllerBase
     private readonly ReservationService _reservationService;
     private readonly DepositService _depositService;
     private readonly InPersonCheckoutService _inPersonCheckout;
+    private readonly StripePayoutService _stripePayout;
 
     public CheckoutController(
         MongoDbService mongoDbService,
@@ -31,8 +32,10 @@ public class CheckoutController : ControllerBase
         EmailService emailService,
         ReservationService reservationService,
         DepositService depositService,
-        InPersonCheckoutService inPersonCheckout)
+        InPersonCheckoutService inPersonCheckout,
+        StripePayoutService stripePayout)
     {
+        _stripePayout = stripePayout;
         _mongoDbService = mongoDbService;
         _configuration = configuration;
         _logger = logger;
@@ -645,6 +648,7 @@ public class CheckoutController : ControllerBase
 
             await _mongoDbService.DisableListingsByIdsAsync(listingIds);
             await _mongoDbService.MarkListingsSoldInTransactionsAsync(listingIds, DateTime.UtcNow);
+            await _stripePayout.FillRevenueForOrderAsync(order);
             _logger.LogInformation("Disabled {Count} listings after successful checkout", listingIds.Count);
 
             // Reservation fulfilled: status -> Completed, linked to this order.
@@ -1515,6 +1519,7 @@ public class CheckoutController : ControllerBase
 
             await _mongoDbService.DisableListingsByIdsAsync(listingIds);
             await _mongoDbService.MarkListingsSoldInTransactionsAsync(listingIds, DateTime.UtcNow);
+            await _stripePayout.FillRevenueForOrderAsync(order);
             _logger.LogInformation("Webhook: Disabled {Count} listings", listingIds.Count);
 
             await CompleteReservationsForOrderAsync(listingIds, userId, order.Id);

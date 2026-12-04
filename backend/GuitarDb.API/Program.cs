@@ -62,6 +62,9 @@ builder.Services.AddSingleton<DepositService>();
 // public complete endpoint and the Stripe webhook so every path records the sale alike.
 builder.Services.AddSingleton<InPersonCheckoutService>();
 
+// Reads the net payout (after Stripe fees) of a card sale into its finance transaction.
+builder.Services.AddSingleton<StripePayoutService>();
+
 // Register Deal Finder services
 builder.Services.AddHttpClient<ReverbDealFinderClient>(client =>
 {

@@ -492,6 +492,21 @@ When any buyer completes checkout (Stripe or PayPal), **all active offers on the
 
 Affected buyers receive email notifications explaining the item was purchased by another buyer.
 
+### Stripe Payout → Transaction Revenue
+
+When a card sale is recorded (website checkout, webhook fallback, or in-person sale),
+`Services/StripePayoutService.cs` reads the charge's balance transaction from Stripe and
+writes the **net payout** (amount charged minus Stripe fees) into the linked
+transaction's `revenue`.
+
+- Only an empty revenue is filled; a figure typed by the admin is never overwritten.
+- The row stays "Action needed": shipping cost and profit are still entered by hand.
+- A multi-guitar order's payout is split across its transactions by item price.
+- Stripe deposits credited against the order are added in. If any part was paid outside
+  Stripe (PayPal deposit, PayPal sale), revenue is left blank rather than half-filled.
+- Catch-up: `GET /api/admin/transactions` first retries every website sale that is still
+  flagged and has no revenue, so a sale missed at the time fills in on the next load.
+
 ### Stripe Webhook Fallback
 
 A Stripe webhook endpoint (`POST /api/checkout/webhook`) handles `checkout.session.completed` events as a backup:

@@ -23,15 +23,18 @@ public class InPersonCheckoutService
 
     private readonly MongoDbService _mongoDbService;
     private readonly EmailService _emailService;
+    private readonly StripePayoutService _stripePayout;
     private readonly IConfiguration _configuration;
     private readonly ILogger<InPersonCheckoutService> _logger;
 
     public InPersonCheckoutService(
         MongoDbService mongoDbService,
         EmailService emailService,
+        StripePayoutService stripePayout,
         IConfiguration configuration,
         ILogger<InPersonCheckoutService> logger)
     {
+        _stripePayout = stripePayout;
         _mongoDbService = mongoDbService;
         _emailService = emailService;
         _configuration = configuration;
@@ -248,6 +251,7 @@ public class InPersonCheckoutService
 
         await _mongoDbService.DisableListingsByIdsAsync(listingIds);
         await _mongoDbService.MarkListingsSoldInTransactionsAsync(listingIds, order.CreatedAt);
+        await _stripePayout.FillRevenueForOrderAsync(order);
         await _mongoDbService.DeletePendingCartItemByListingAsync(listing.Id!);
 
         // A walk-in buyer may or may not be the person the guitar was held for. We cannot
