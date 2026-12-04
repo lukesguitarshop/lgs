@@ -506,6 +506,7 @@ transaction's `revenue`.
   Stripe (PayPal deposit, PayPal sale), revenue is left blank rather than half-filled.
 - Catch-up: `GET /api/admin/transactions` first retries every website sale that is still
   flagged and has no revenue, so a sale missed at the time fills in on the next load.
+  Only transactions dated 2026-12-03 or later are eligible; older rows are never touched.
 
 ### Stripe Webhook Fallback
 

@@ -3314,13 +3314,20 @@ public class MongoDbService
     }
 
     /// <summary>
+    /// The first sale day the Stripe payout fill applies to. Transactions dated before
+    /// it are never touched by the catch-up: their figures are the admin's own records.
+    /// </summary>
+    public static readonly DateTime StripePayoutFillStart = new(2026, 12, 3, 0, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>
     /// Website sales still flagged for the admin that have no revenue yet: the rows the
-    /// Stripe payout catch-up tries to fill.
+    /// Stripe payout catch-up tries to fill. Only sales from StripePayoutFillStart on.
     /// </summary>
     public async Task<List<Transaction>> GetSiteTransactionsMissingRevenueAsync() =>
         await _transactionsCollection
             .Find(t => t.NeedsReview
                 && t.Revenue == null
+                && t.Date >= StripePayoutFillStart
                 && t.ListingId != null
                 && t.TransactionType == "sold"
                 && t.SoldVia == "lukesguitarshop.com")
