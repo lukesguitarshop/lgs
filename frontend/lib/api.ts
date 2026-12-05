@@ -460,7 +460,7 @@ export async function createAdminListing(formData: FormData): Promise<CreatedAdm
 }
 
 // Trade-in API
-import type { TradeInRequestDto, TradeInAddress, AdminTradeInListItem, AdminTradeInDetail } from './types/trade-in';
+import type { TradeInRequestDto, TradeInAddress, AdminTradeInListItem, AdminTradeInDetail, TradeInSoldPrice } from './types/trade-in';
 import type { StoreCreditDto } from './types/store-credit';
 
 export async function submitTradeIn(formData: FormData): Promise<{ id: string }> {
@@ -519,6 +519,16 @@ export async function getAdminTradeIns(status?: string): Promise<AdminTradeInLis
 
 export async function getAdminTradeIn(id: string): Promise<AdminTradeInDetail> {
   return api.authGet<AdminTradeInDetail>(`/admin/trade-ins/${id}`);
+}
+
+/** The Reverb product and sold median for a trade-in's guitar, matched like a deal-finder listing. */
+export async function getTradeInSoldPrice(id: string): Promise<TradeInSoldPrice> {
+  return api.authGet<TradeInSoldPrice>(`/admin/trade-ins/${id}/sold-price`);
+}
+
+/** Tie a trade-in's brand + model to a Reverb product (pasted link, or its current match confirmed). */
+export async function setTradeInProduct(id: string, target: ProductTarget): Promise<TradeInSoldPrice> {
+  return api.authPost<TradeInSoldPrice>(`/admin/trade-ins/${id}/product`, target);
 }
 
 export async function adminCreateTradeInOffer(id: string, cashOffer: number, storeCreditOffer: number, expirationDays: number): Promise<{ id: string }> {

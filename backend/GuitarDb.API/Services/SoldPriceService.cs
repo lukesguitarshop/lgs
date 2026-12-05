@@ -262,17 +262,29 @@ public class SoldPriceService
         var delivered = buy.TotalPrice ?? buy.Price;
         buy.DiscountPercent = Math.Round((median - delivered) / median * 100, 1);
 
-        buy.UnreliableReason =
+        buy.UnreliableReason = UnreliableReasonFor(result);
+
+        buy.PriceReliable = buy.UnreliableReason == null;
+        buy.HasPriceGuide = buy.PriceReliable;
+        buy.IsDeal = QualifiesAsDeal(buy, canShip, thresholdPercent, budgetCap);
+    }
+
+    /// <summary>
+    /// Why a matched product's sold median isn't trusted, or null when it is. One rule for the
+    /// deal finders and the trade-in pricing panel.
+    /// </summary>
+    public static string? UnreliableReasonFor(SoldPriceResult result)
+    {
+        var product = result.Product;
+        if (product?.Median is not { } median || median <= 0) return UnreliableReasons.FewSales;
+
+        return
             result.MatchSource == MatchSources.TextSearch && !result.StrongTextMatch ? UnreliableReasons.TextMatch :
             product.SaleCount < SoldPriceMath.MinSales ? UnreliableReasons.FewSales :
             // A broad product the admin confirmed by hand is their call
             product.IsBroad && result.MatchSource != MatchSources.Manual ? UnreliableReasons.BroadProduct :
             result.Stale ? UnreliableReasons.Stale :
             null;
-
-        buy.PriceReliable = buy.UnreliableReason == null;
-        buy.HasPriceGuide = buy.PriceReliable;
-        buy.IsDeal = QualifiesAsDeal(buy, canShip, thresholdPercent, budgetCap);
     }
 
     /// <summary>

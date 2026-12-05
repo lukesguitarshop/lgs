@@ -193,18 +193,32 @@ export function OfferLine({ deal, shipping, noOffers = false }: {
   );
 }
 
+/** A price drawn across the sold-history chart as a dashed line. */
+export interface PriceMark {
+  value: number;
+  label: string;
+  /** Which side of the line the label sits on; two marks close together want opposite sides. */
+  side?: 'above' | 'below';
+}
+
 /**
  * "Sold history" toggle and panel: the matched product, a monthly price chart, recent
  * sales, and, when nothing matched, a field to set the product by pasting a reverb.com/p/... link.
  */
-export function SoldHistory({ deal, onSetProduct, joined = false }: {
+export function SoldHistory({ deal, onSetProduct, joined = false, marks, defaultOpen = false, allowChange = false }: {
   deal: SoldPricedDeal;
   /** Sits directly under another dropdown row, so the two stack with no gap. */
   joined?: boolean;
+  /** Lines to draw on the chart in place of the listing's delivered price (trade-ins have none). */
+  marks?: PriceMark[];
+  /** Start with the panel open. */
+  defaultOpen?: boolean;
+  /** Offer "Wrong product?" on a matched product too, for text a customer typed. */
+  allowChange?: boolean;
   /** Saves a pasted product link or confirms the current match; rejects with an { message } error the panel shows. */
   onSetProduct: (target: ProductTarget) => Promise<void>;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const [product, setProduct] = useState<ProductPrice | null>(null);
   const [stale, setStale] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -283,6 +297,8 @@ export function SoldHistory({ deal, onSetProduct, joined = false }: {
   };
 
   const delivered = deal.totalPrice ?? deal.price;
+  const lines: PriceMark[] = marks ?? [{ value: delivered, label: `This one ${formatPrice(delivered)}`, side: 'above' }];
+  const lineValues = lines.map(l => l.value);
   const sales = product ? salesWithin(product.sales, months) : [];
   const pageCount = Math.max(1, Math.ceil(sales.length / PAGE_SIZE));
   const pageSales = sales.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE);
@@ -291,7 +307,7 @@ export function SoldHistory({ deal, onSetProduct, joined = false }: {
 
   return (
     <div className={`border-y border-foreground/15 ${joined ? '' : 'mt-3'}`}>
-      <div className={`flex flex-wrap items-center gap-x-4 gap-y-1 ${canConfirm || !deal.productId ? 'pr-3' : ''}`}>
+      <div className={`flex flex-wrap items-center gap-x-4 gap-y-1 ${canConfirm || !deal.productId || allowChange ? 'pr-3' : ''}`}>
         {deal.productId ? (
           <button onClick={() => setOpen(o => !o)} aria-expanded={open} className={accordionRow}>
             Sold history
@@ -311,13 +327,13 @@ export function SoldHistory({ deal, onSetProduct, joined = false }: {
             Right product
           </button>
         )}
-        {!deal.productId && (
+        {(!deal.productId || allowChange) && (
           <button
             onClick={() => { setEditing(e => !e); setSaveError(null); }}
             className="label-mono-sm inline-flex cursor-pointer items-center gap-1 text-muted-foreground transition-colors hover:text-primary"
           >
             <Link2 className="h-3.5 w-3.5" aria-hidden />
-            Set product
+            {deal.productId ? 'Wrong product?' : 'Set product'}
           </button>
         )}
       </div>
@@ -428,7 +444,7 @@ export function SoldHistory({ deal, onSetProduct, joined = false }: {
                       <YAxis
                         tick={{ fontSize: 11 }}
                         width={48}
-                        domain={[(min: number) => Math.floor(Math.min(min, delivered) * 0.9 / 100) * 100, (max: number) => Math.ceil(Math.max(max, delivered) * 1.05 / 100) * 100]}
+                        domain={[(min: number) => Math.floor(Math.min(min, ...lineValues) * 0.9 / 100) * 100, (max: number) => Math.ceil(Math.max(max, ...lineValues) * 1.05 / 100) * 100]}
                         tickFormatter={(v: number) => (v < 1000 ? `$${v}` : `$${(v / 1000).toFixed(1).replace(/\.0$/, '')}k`)}
                       />
                       <Tooltip
@@ -438,12 +454,15 @@ export function SoldHistory({ deal, onSetProduct, joined = false }: {
                         ]}
                         contentStyle={{ fontSize: 12, border: '1px solid hsl(var(--foreground) / 0.15)', borderRadius: 0 }}
                       />
-                      <ReferenceLine
-                        y={delivered}
-                        stroke="hsl(var(--primary))"
-                        strokeDasharray="4 4"
-                        label={{ value: `This one ${formatPrice(delivered)}`, position: 'insideBottomRight', fontSize: 11, fill: 'hsl(var(--primary))' }}
-                      />
+                      {lines.map(l => (
+                        <ReferenceLine
+                          key={l.label}
+                          y={l.value}
+                          stroke="hsl(var(--primary))"
+                          strokeDasharray="4 4"
+                          label={{ value: l.label, position: l.side === 'below' ? 'insideTopRight' : 'insideBottomRight', fontSize: 11, fill: 'hsl(var(--primary))' }}
+                        />
+                      ))}
                       <Line type="monotone" dataKey="average" stroke="hsl(var(--foreground))" strokeWidth={2} dot={{ r: 3 }} connectNulls isAnimationActive={false} />
                     </LineChart>
                   </ResponsiveContainer>

@@ -16,10 +16,12 @@ public class AdminTradeInsController : ControllerBase
     private readonly EmailService _emailService;
     private readonly ILogger<AdminTradeInsController> _logger;
     private readonly IFileStorageService _fileStorage;
+    private readonly SoldPriceService _soldPriceService;
 
     public AdminTradeInsController(MongoDbService mongoDbService, EmailService emailService,
-        ILogger<AdminTradeInsController> logger, IFileStorageService fileStorage)
+        ILogger<AdminTradeInsController> logger, IFileStorageService fileStorage, SoldPriceService soldPriceService)
     {
+        _soldPriceService = soldPriceService;
         _mongoDbService = mongoDbService;
         _emailService = emailService;
         _logger = logger;
@@ -115,6 +117,54 @@ public class AdminTradeInsController : ControllerBase
             CreatedAt = req.CreatedAt
         });
     }
+
+    /// <summary>
+    /// What this guitar sells for on Reverb: the matched product and its sold median, found the
+    /// way the deal finders do it (a manual fix for this brand + model, a learned alias, then a
+    /// scored text search). Looked up on request; products and their sales come from the shared cache.
+    /// </summary>
+    [HttpGet("{id}/sold-price")]
+    public async Task<IActionResult> GetSoldPrice(string id, CancellationToken ct = default)
+    {
+        var req = await _mongoDbService.GetTradeInRequestByIdAsync(id);
+        if (req == null) return NotFound(new { error = "Not found" });
+
+        var (years, yearSource) = FindYears(req);
+        var result = await _soldPriceService.ResolveAsync(new SoldPriceQuery
+        {
+            Make = req.Brand,
+            Model = req.Model,
+            Title = Title(req),
+            Description = req.Notes,
+            Years = years,
+        }, ct);
+
+        return Ok(TradeInSoldPriceDto.From(result, years?.ToString(), yearSource));
+    }
+
+    /// <summary>
+    /// Tie this trade-in's brand + model (and every later trade-in or listing typed the same way)
+    /// to a pasted reverb.com/p/... product, or confirm the current match, then price it.
+    /// </summary>
+    [HttpPost("{id}/product")]
+    public async Task<IActionResult> SetProduct(string id, [FromBody] AdminController.SetProductRequest request, CancellationToken ct = default)
+    {
+        var req = await _mongoDbService.GetTradeInRequestByIdAsync(id);
+        if (req == null) return NotFound(new { error = "Not found" });
+
+        var result = await _soldPriceService.SetManualProductAsync(req.Brand, req.Model, request.Url, ct, request.ProductId);
+        if (result == null) return BadRequest(new { error = "That isn't a Reverb product link - paste a reverb.com/p/... page" });
+        if (result.Product == null) return StatusCode(422, new { error = "Couldn't find that product on Reverb - check the link" });
+
+        var (years, yearSource) = FindYears(req);
+        return Ok(TradeInSoldPriceDto.From(result, years?.ToString(), yearSource));
+    }
+
+    private static string Title(TradeInRequest req) => $"{req.Brand} {req.Model}".Trim();
+
+    /// <summary>The year the customer typed in the model or notes; it decides between products split by year range.</summary>
+    private static (YearSpan? Years, string? Source) FindYears(TradeInRequest req) =>
+        ListingFacts.FindYears(req.Brand, req.Model, null, Title(req), req.Notes);
 
     [HttpPost("{id}/offer")]
     public async Task<IActionResult> CreateOffer(string id, [FromBody] CreateTradeInOfferRequest request)

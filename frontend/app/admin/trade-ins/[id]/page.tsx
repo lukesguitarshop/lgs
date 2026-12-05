@@ -15,6 +15,7 @@ import {
   adminMarkTradeInPaid, adminCancelTradeIn, adminRejectTradeIn,
 } from '@/lib/api';
 import type { AdminTradeInDetail } from '@/lib/types/trade-in';
+import { TradeInPricing } from '@/components/admin/TradeInPricing';
 
 function formatPrice(n: number) {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n);
@@ -140,6 +141,16 @@ export default function AdminTradeInDetail({ params }: { params: Promise<{ id: s
         <p className="mb-6 rounded border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800">
           This request has no photos. It was created by a failed upload before the submit fix; the customer may have a later request with photos.
         </p>
+      )}
+
+      {/* Reverb sold prices and a suggested offer, while an offer can still be sent */}
+      {data.canOffer && (
+        <TradeInPricing
+          key={id}
+          tradeInId={id}
+          condition={data.condition}
+          onUse={(cash, credit) => { setCashOffer(String(cash)); setCreditOffer(String(credit)); }}
+        />
       )}
 
       {/* Send offer form (shown whenever a new offer is allowed, so admin can re-offer) */}

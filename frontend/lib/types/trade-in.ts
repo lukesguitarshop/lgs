@@ -78,3 +78,22 @@ export interface AdminTradeInDetail extends TradeInRequestDto {
   paypalTransactionId?: string | null;
   inspectionNotes?: string | null;
 }
+
+/** What a trade-in's guitar sells for on Reverb - the deal finders' sold-price fields. */
+export interface TradeInSoldPrice {
+  productId?: string | null;
+  productTitle?: string | null;
+  productUrl?: string | null;
+  soldMedian?: number | null;
+  soldSaleCount?: number | null;
+  soldWindowMonths?: number | null;
+  matchSource?: 'manual' | 'alias' | 'listing_link' | 'text_search' | null;
+  priceReliable: boolean;
+  unreliableReason?: 'text_match' | 'few_sales' | 'broad_product' | 'stale' | null;
+  priceGuideLow?: number | null;
+  priceGuideHigh?: number | null;
+  detectedYear?: string | null;
+  yearSource?: string | null;
+  /** Reverb couldn't be reached, so a missing match may only need a retry. */
+  lookupError: boolean;
+}

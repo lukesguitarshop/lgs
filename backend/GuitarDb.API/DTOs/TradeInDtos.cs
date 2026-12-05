@@ -140,6 +140,56 @@ public class RejectTradeInRequest
     public string? Reason { get; set; }
 }
 
+/// <summary>
+/// What a trade-in's guitar sells for on Reverb, in the shape the deal finders' sold-price
+/// fields use so the admin page can show the same sold-history panel.
+/// </summary>
+public class TradeInSoldPriceDto
+{
+    public string? ProductId { get; set; }
+    public string? ProductTitle { get; set; }
+    public string? ProductUrl { get; set; }
+    public decimal? SoldMedian { get; set; }
+    public int? SoldSaleCount { get; set; }
+    public int? SoldWindowMonths { get; set; }
+    public string? MatchSource { get; set; }
+    public bool PriceReliable { get; set; }
+    public string? UnreliableReason { get; set; }
+    public decimal? PriceGuideLow { get; set; }
+    public decimal? PriceGuideHigh { get; set; }
+    public string? DetectedYear { get; set; }
+    public string? YearSource { get; set; }
+
+    /// <summary>Reverb couldn't be reached, so "no match" may just mean "try again".</summary>
+    public bool LookupError { get; set; }
+
+    public static TradeInSoldPriceDto From(GuitarDb.API.Services.SoldPriceResult result, string? detectedYear, string? yearSource)
+    {
+        var dto = new TradeInSoldPriceDto
+        {
+            DetectedYear = detectedYear,
+            YearSource = yearSource,
+            LookupError = result.LookupError,
+        };
+
+        var product = result.Product;
+        if (product == null) return dto;
+
+        dto.ProductId = product.ProductId;
+        dto.ProductTitle = product.Title;
+        dto.ProductUrl = product.WebUrl;
+        dto.SoldMedian = product.Median;
+        dto.SoldSaleCount = product.SaleCount;
+        dto.SoldWindowMonths = product.WindowMonths;
+        dto.MatchSource = result.MatchSource;
+        dto.PriceGuideLow = product.UsedLowPrice;
+        dto.PriceGuideHigh = product.NewLowPrice;
+        dto.UnreliableReason = GuitarDb.API.Services.SoldPriceService.UnreliableReasonFor(result);
+        dto.PriceReliable = dto.UnreliableReason == null;
+        return dto;
+    }
+}
+
 // Store credit
 public class StoreCreditDto
 {
