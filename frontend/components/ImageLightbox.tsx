@@ -37,7 +37,8 @@ export function ImageLightbox({ images, index, onClose, onIndexChange, alt = 'Im
       onClick={onClose}
     >
       <button
-        className="absolute top-4 right-4 text-white bg-black/50 hover:bg-black/80 rounded-full p-2 transition-colors cursor-pointer"
+        // Above the image box, which is drawn later and on a phone reaches up under this button
+        className="absolute top-4 right-4 z-10 text-white bg-black/50 hover:bg-black/80 rounded-full p-2 transition-colors cursor-pointer"
         onClick={onClose}
         aria-label="Close"
       >
