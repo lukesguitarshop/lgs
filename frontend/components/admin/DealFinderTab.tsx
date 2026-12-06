@@ -21,6 +21,9 @@ const SMALL_SELLER_MAX_REVIEWS = 100;
 /** How long a card shows its "Offer sent" banner, and stays on the list, after an offer goes through. */
 const OFFER_SENT_MS = 5000;
 
+/** On a phone a card leaves the list as soon as its offer goes through, with no pause. */
+const isPhone = () => window.matchMedia('(max-width: 767px)').matches;
+
 type View = 'deals' | 'priced' | 'no-price-guide' | 'missed';
 
 export function DealFinderTab() {
@@ -194,13 +197,15 @@ export function DealFinderTab() {
   };
 
   // Reverb took the offer: the card shows its banner, and on a list you work through the card is
-  // done with, so it's dismissed after a short pause. If the dismiss fails the card stays, marked as offered.
+  // done with, so it's dismissed - after a short pause on desktop, straight away on a phone.
+  // If the dismiss fails the card stays, marked as offered.
   const handleOfferSent = async (id: string, offeredPrice: number, offeredAt: string) => {
     setDeals(prev => prev.map(d => (d.id === id ? { ...d, offeredPrice, offeredAt } : d)));
     if (!activeList) return;
     try {
-      // The card lingers under its "Offer sent" banner before it leaves the list
-      await Promise.all([dismissPotentialBuy(id), new Promise(resolve => setTimeout(resolve, OFFER_SENT_MS))]);
+      // On desktop the card lingers under its "Offer sent" banner before it leaves the list
+      const linger = isPhone() ? 0 : OFFER_SENT_MS;
+      await Promise.all([dismissPotentialBuy(id), new Promise(resolve => setTimeout(resolve, linger))]);
       setDeals(prev => prev.filter(d => d.id !== id));
       decrementActive(1);
     } catch (err) {

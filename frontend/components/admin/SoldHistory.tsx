@@ -131,7 +131,11 @@ export function SoldPriceLine({ deal }: { deal: SoldPricedDeal }) {
       {deal.priceGuideLow != null && (
         <span className="text-muted-foreground">· Used low {formatPrice(deal.priceGuideLow)}</span>
       )}
-      {deal.condition && <span>· {deal.condition}</span>}
+      {deal.condition && (
+        <span>
+          · <span className="text-[15px] font-bold text-foreground">{deal.condition}</span>
+        </span>
+      )}
     </p>
   );
 }
