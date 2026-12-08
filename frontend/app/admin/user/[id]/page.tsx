@@ -34,6 +34,7 @@ import {
   LogIn,
   Star,
   MessageSquare,
+  ExternalLink,
 } from 'lucide-react';
 import { ActivityIcon } from '@/components/admin/activity-events';
 import { NewMessageModal } from '@/components/admin/NewMessageModal';
@@ -1130,24 +1131,38 @@ export default function AdminUserDetailPage() {
                 </p>
                 <p>{user.shippingAddress.country}</p>
               </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={copyFullAddress}
-                className="w-full"
-              >
-                {copiedAddress ? (
-                  <>
-                    <Check className="h-4 w-4 mr-2 text-green-500" />
-                    Copied!
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-4 w-4 mr-2" />
-                    Copy Full Address
-                  </>
-                )}
-              </Button>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={copyFullAddress}
+                  className="w-full sm:flex-1"
+                >
+                  {copiedAddress ? (
+                    <>
+                      <Check className="h-4 w-4 mr-2 text-green-500" />
+                      Copied!
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-4 w-4 mr-2" />
+                      Copy Full Address
+                    </>
+                  )}
+                </Button>
+                {/* Pirate Ship's single-label form, to paste the copied address into. */}
+                <a
+                  href="https://ship.pirateship.com/ship/single"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="sm:flex-1"
+                >
+                  <Button variant="outline" size="sm" className="w-full">
+                    <ExternalLink className="h-4 w-4 mr-2" />
+                    Pirate Ship Label
+                  </Button>
+                </a>
+              </div>
             </div>
           ) : (
             <p className="text-gray-500 italic">No shipping address saved</p>
