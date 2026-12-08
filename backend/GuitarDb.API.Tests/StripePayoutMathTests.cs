@@ -38,4 +38,12 @@ public class StripePayoutMathTests
     {
         Assert.Empty(StripePayoutMath.Allocate(10m, Array.Empty<decimal>()));
     }
+
+    [Fact]
+    public void Profit_is_revenue_less_purchase_and_shipping_with_blanks_as_zero()
+    {
+        Assert.Equal(358.13m, MongoDbService.ProfitOf(1358.13m, 1000m, null));
+        Assert.Equal(298.13m, MongoDbService.ProfitOf(1358.13m, 1000m, 60m));
+        Assert.Equal(1358.13m, MongoDbService.ProfitOf(1358.13m, null, null));
+    }
 }

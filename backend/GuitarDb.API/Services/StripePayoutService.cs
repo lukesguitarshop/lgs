@@ -69,6 +69,16 @@ public class StripePayoutService
             }
         }
 
+        // A sale whose revenue went in before profit was filled alongside it.
+        try
+        {
+            await _mongoDbService.FillMissingProfitOnSiteSalesAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not fill profit on website sales");
+        }
+
         return filled;
     }
 

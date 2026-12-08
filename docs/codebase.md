@@ -500,7 +500,10 @@ writes the **net payout** (amount charged minus Stripe fees) into the linked
 transaction's `revenue`.
 
 - Only an empty revenue is filled; a figure typed by the admin is never overwritten.
-- The row stays "Action needed": shipping cost and profit are still entered by hand.
+- Profit is filled with it (revenue − purchase price − shipping cost, blanks as zero),
+  so it reads as profit before shipping until the shipping cost is entered.
+- The row stays "Action needed": shipping cost is still entered by hand, and the edit
+  form recalculates profit when it is.
 - A multi-guitar order's payout is split across its transactions by item price.
 - Stripe deposits credited against the order are added in. If any part was paid outside
   Stripe (PayPal deposit, PayPal sale), revenue is left blank rather than half-filled.

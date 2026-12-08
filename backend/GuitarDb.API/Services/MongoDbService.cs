@@ -3409,9 +3409,48 @@ public class MongoDbService
         var update = Builders<Transaction>.Update
             .Set(t => t.Revenue, revenue)
             .Set(t => t.UpdatedAt, DateTime.UtcNow);
+        // Profit goes in with it, worked out the way the edit form does, unless one is
+        // already there. It is before shipping until the admin enters the shipping cost.
+        if (txn.Profit == null)
+        {
+            update = update.Set(t => t.Profit, ProfitOf(revenue, txn.PurchasePrice, txn.ShippingCost));
+        }
         var result = await _transactionsCollection.UpdateOneAsync(
             t => t.Id == txn.Id && t.Revenue == null, update);
         return result.ModifiedCount > 0;
+    }
+
+    /// <summary>Revenue minus what the guitar cost and what it cost to ship; blanks count as zero.</summary>
+    public static decimal ProfitOf(decimal revenue, decimal? purchasePrice, decimal? shippingCost) =>
+        revenue - (purchasePrice ?? 0m) - (shippingCost ?? 0m);
+
+    /// <summary>
+    /// Fills profit on website sales that already have their revenue but no profit yet.
+    /// Same limits as the revenue catch-up: still flagged for the admin, and dated from
+    /// StripePayoutFillStart on. Returns how many were filled.
+    /// </summary>
+    public async Task<int> FillMissingProfitOnSiteSalesAsync()
+    {
+        var waiting = await _transactionsCollection
+            .Find(t => t.NeedsReview
+                && t.Revenue != null
+                && t.Profit == null
+                && t.Date >= StripePayoutFillStart
+                && t.TransactionType == "sold"
+                && t.SoldVia == "lukesguitarshop.com")
+            .ToListAsync();
+
+        var filled = 0;
+        foreach (var txn in waiting)
+        {
+            var update = Builders<Transaction>.Update
+                .Set(t => t.Profit, ProfitOf(txn.Revenue!.Value, txn.PurchasePrice, txn.ShippingCost))
+                .Set(t => t.UpdatedAt, DateTime.UtcNow);
+            var result = await _transactionsCollection.UpdateOneAsync(
+                t => t.Id == txn.Id && t.Profit == null, update);
+            if (result.ModifiedCount > 0) filled++;
+        }
+        return filled;
     }
 
     public async Task CreateTransactionAsync(Transaction transaction) =>
