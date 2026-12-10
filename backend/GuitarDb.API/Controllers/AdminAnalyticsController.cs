@@ -79,4 +79,26 @@ public class AdminAnalyticsController : ControllerBase
                 })
         });
     }
+
+    /// <summary>
+    /// Where visitors arrived from over the last <paramref name="days"/> days (UTC):
+    /// one row per source, most visits first.
+    /// </summary>
+    [HttpGet("sources")]
+    public async Task<IActionResult> GetSources([FromQuery] int days = ViewAnalytics.DefaultDays)
+    {
+        days = ViewAnalytics.ClampDays(days);
+        var now = DateTime.UtcNow;
+
+        var rows = await _mongoDbService.GetSiteVisitDaysAsync(ViewAnalytics.RangeStart(now, days));
+        var summary = TrafficSources.Summarize(rows, now, days);
+
+        return Ok(new
+        {
+            days,
+            total = summary.Total,
+            today = summary.Today,
+            sources = summary.BySource.Select(s => new { source = s.Source, visits = s.Visits })
+        });
+    }
 }

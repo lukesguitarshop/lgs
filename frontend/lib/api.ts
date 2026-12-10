@@ -783,3 +783,15 @@ export interface ViewAnalytics {
 export async function getViewAnalytics(days: number): Promise<ViewAnalytics> {
   return api.authGet<ViewAnalytics>(`/admin/analytics/views?days=${days}`);
 }
+
+export interface SourceAnalytics {
+  days: number;
+  total: number;
+  today: number;
+  /** Most visits first. `source` is a key such as "tiktok", "direct" or "reddit.com". */
+  sources: { source: string; visits: number }[];
+}
+
+export async function getSourceAnalytics(days: number): Promise<SourceAnalytics> {
+  return api.authGet<SourceAnalytics>(`/admin/analytics/sources?days=${days}`);
+}

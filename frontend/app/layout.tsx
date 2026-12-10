@@ -15,6 +15,7 @@ import { LoginModal } from "@/components/auth/LoginModal";
 import { RegisterModal } from "@/components/auth/RegisterModal";
 import { ToastProvider } from "@/components/ui/toast";
 import GoogleAnalytics from "@/components/GoogleAnalytics";
+import VisitSourceTracker from "@/components/VisitSourceTracker";
 
 const anton = Anton({
   variable: "--font-anton",
@@ -208,6 +209,7 @@ export default function RootLayout({
         <Suspense fallback={null}>
           <GoogleAnalytics />
         </Suspense>
+        <VisitSourceTracker />
         <DevBanner />
         <ToastProvider>
           <AuthProvider>

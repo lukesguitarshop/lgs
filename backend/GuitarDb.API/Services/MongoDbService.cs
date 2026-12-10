@@ -30,6 +30,8 @@ public class MongoDbService
     private readonly IMongoCollection<ListingViewMark> _listingViewMarksCollection;
     private readonly IMongoCollection<ListingViewCount> _listingViewCountsCollection;
     private readonly IMongoCollection<ListingViewDay> _listingViewDaysCollection;
+    private readonly IMongoCollection<SiteVisitMark> _siteVisitMarksCollection;
+    private readonly IMongoCollection<SiteVisitDay> _siteVisitDaysCollection;
     private readonly IMongoCollection<ScheduledJobRun> _scheduledJobRunsCollection;
     private readonly IMongoCollection<DiscountCode> _discountCodesCollection;
     private readonly IMongoCollection<DiscountRedemption> _discountRedemptionsCollection;
@@ -72,6 +74,8 @@ public class MongoDbService
         _listingViewMarksCollection = database.GetCollection<ListingViewMark>("listing_view_marks");
         _listingViewCountsCollection = database.GetCollection<ListingViewCount>("listing_view_counts");
         _listingViewDaysCollection = database.GetCollection<ListingViewDay>("listing_view_days");
+        _siteVisitMarksCollection = database.GetCollection<SiteVisitMark>("site_visit_marks");
+        _siteVisitDaysCollection = database.GetCollection<SiteVisitDay>("site_visit_days");
         _scheduledJobRunsCollection = database.GetCollection<ScheduledJobRun>("scheduled_job_runs");
         _discountCodesCollection = database.GetCollection<DiscountCode>("discount_codes");
         _discountRedemptionsCollection = database.GetCollection<DiscountRedemption>("discount_redemptions");
@@ -182,6 +186,24 @@ public class MongoDbService
                 new CreateIndexModel<ListingViewDay>(
                     Builders<ListingViewDay>.IndexKeys.Ascending(d => d.Day).Ascending(d => d.ListingId),
                     new CreateIndexOptions { Name = "day_listing_idx", Unique = true })
+            );
+
+            // Site visits by source: one mark per visitor per source per day (the day is
+            // inside the visitor key), and one counter row per source per day.
+            await _siteVisitMarksCollection.Indexes.CreateOneAsync(
+                new CreateIndexModel<SiteVisitMark>(
+                    Builders<SiteVisitMark>.IndexKeys.Ascending(m => m.Visitor).Ascending(m => m.Source),
+                    new CreateIndexOptions { Name = "visitor_source_idx", Unique = true })
+            );
+            await _siteVisitMarksCollection.Indexes.CreateOneAsync(
+                new CreateIndexModel<SiteVisitMark>(
+                    Builders<SiteVisitMark>.IndexKeys.Ascending(m => m.CreatedAt),
+                    new CreateIndexOptions { Name = "visit_mark_ttl_idx", ExpireAfter = TimeSpan.FromDays(2) })
+            );
+            await _siteVisitDaysCollection.Indexes.CreateOneAsync(
+                new CreateIndexModel<SiteVisitDay>(
+                    Builders<SiteVisitDay>.IndexKeys.Ascending(d => d.Day).Ascending(d => d.Source),
+                    new CreateIndexOptions { Name = "day_source_idx", Unique = true })
             );
 
             // Watcher counts group favorites by listing.
@@ -1428,6 +1450,57 @@ public class MongoDbService
     {
         return await _listingViewDaysCollection
             .Find(Builders<ListingViewDay>.Filter.Gte(d => d.Day, fromDay))
+            .ToListAsync();
+    }
+
+    // Site visit (traffic source) operations
+
+    /// <summary>
+    /// Counts a visit from <paramref name="source"/> unless this visitor already counted
+    /// for it today. A visit with no known source is only counted for a visitor who has
+    /// not been counted at all today, so someone who arrived from TikTok and later opens
+    /// the site in a new tab is not also counted as direct.
+    /// </summary>
+    /// <returns>True when the visit was new and the total went up.</returns>
+    public async Task<bool> RecordSiteVisitAsync(string source, string visitorKey)
+    {
+        if (source == TrafficSources.Direct)
+        {
+            var seen = await _siteVisitMarksCollection
+                .Find(Builders<SiteVisitMark>.Filter.Eq(m => m.Visitor, visitorKey))
+                .Limit(1)
+                .AnyAsync();
+            if (seen) return false;
+        }
+
+        try
+        {
+            await _siteVisitMarksCollection.InsertOneAsync(new SiteVisitMark
+            {
+                Visitor = visitorKey,
+                Source = source,
+                CreatedAt = DateTime.UtcNow
+            });
+        }
+        catch (MongoWriteException ex) when (ex.WriteError?.Category == ServerErrorCategory.DuplicateKey)
+        {
+            return false;
+        }
+
+        var day = ViewAnalytics.DayKey(DateTime.UtcNow);
+        await _siteVisitDaysCollection.UpdateOneAsync(
+            Builders<SiteVisitDay>.Filter.Eq(d => d.Day, day)
+                & Builders<SiteVisitDay>.Filter.Eq(d => d.Source, source),
+            Builders<SiteVisitDay>.Update.Inc(d => d.Count, 1L),
+            new UpdateOptions { IsUpsert = true });
+        return true;
+    }
+
+    /// <summary>Per-source daily visit rows from <paramref name="fromDay"/> (yyyy-MM-dd) onward.</summary>
+    public async Task<List<SiteVisitDay>> GetSiteVisitDaysAsync(string fromDay)
+    {
+        return await _siteVisitDaysCollection
+            .Find(Builders<SiteVisitDay>.Filter.Gte(d => d.Day, fromDay))
             .ToListAsync();
     }
 

@@ -3,9 +3,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import Image from 'next/image';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { Eye, Loader2 } from 'lucide-react';
-import { getViewAnalytics, type ViewAnalytics } from '@/lib/api';
-import { listingPath } from '@/lib/seo';
+import { Check, Copy, Eye, Loader2 } from 'lucide-react';
+import { getSourceAnalytics, getViewAnalytics, type SourceAnalytics, type ViewAnalytics } from '@/lib/api';
+import { getSiteUrl, listingPath } from '@/lib/seo';
 import { useCachedState } from '@/lib/admin-cache';
 
 /**
@@ -60,6 +60,26 @@ function StatTile({ label, value, note }: { label: string; value: number; note?:
   );
 }
 
+function RangePicker({ days, onChange }: { days: number; onChange: (days: number) => void }) {
+  return (
+    <div className="inline-flex rounded-md border border-gray-300 bg-white p-0.5" role="group" aria-label="Date range">
+      {RANGES.map((range) => (
+        <button
+          key={range.days}
+          type="button"
+          onClick={() => onChange(range.days)}
+          aria-pressed={days === range.days}
+          className={`min-h-9 rounded px-3 text-sm font-medium transition-colors ${
+            days === range.days ? 'bg-[#020E1C] text-white' : 'text-gray-700 hover:bg-gray-100'
+          }`}
+        >
+          {range.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function ListingViewsSection() {
   const [days, setDays] = useState<number>(30);
   // The last range loaded is kept across visits, so the tab reopens with its chart drawn.
@@ -91,21 +111,7 @@ function ListingViewsSection() {
       title="Listing views"
       hint="One view per visitor per guitar per day. Bots and your own visits are left out. Days are UTC."
       actions={
-        <div className="inline-flex rounded-md border border-gray-300 bg-white p-0.5" role="group" aria-label="Date range">
-          {RANGES.map((range) => (
-            <button
-              key={range.days}
-              type="button"
-              onClick={() => setDays(range.days)}
-              aria-pressed={days === range.days}
-              className={`min-h-9 rounded px-3 text-sm font-medium transition-colors ${
-                days === range.days ? 'bg-[#020E1C] text-white' : 'text-gray-700 hover:bg-gray-100'
-              }`}
-            >
-              {range.label}
-            </button>
-          ))}
-        </div>
+        <RangePicker days={days} onChange={setDays} />
       }
     >
       {error ? (
@@ -217,10 +223,173 @@ function ListingViewsSection() {
   );
 }
 
+/** Names for the source keys the server sends; anything else is shown as it comes. */
+const SOURCE_LABELS: Record<string, string> = {
+  tiktok: 'TikTok',
+  instagram: 'Instagram',
+  facebook: 'Facebook',
+  youtube: 'YouTube',
+  google: 'Google',
+  bing: 'Bing',
+  duckduckgo: 'DuckDuckGo',
+  yahoo: 'Yahoo',
+  reverb: 'Reverb',
+  reddit: 'Reddit',
+  pinterest: 'Pinterest',
+  x: 'X (Twitter)',
+  email: 'Email',
+  direct: 'Direct or unknown',
+  everything_else: 'Everything else',
+};
+
+/** The links to post, one per platform, so each click says where it came from. */
+const BIO_LINKS = [
+  { source: 'tiktok', label: 'TikTok' },
+  { source: 'instagram', label: 'Instagram' },
+  { source: 'facebook', label: 'Facebook' },
+  { source: 'youtube', label: 'YouTube' },
+] as const;
+
+function BioLink({ label, url }: { label: string; url: string }) {
+  const [copied, setCopied] = useState(false);
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard unavailable: the address is on screen to select by hand.
+    }
+  };
+
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2">
+      <span className="w-20 shrink-0 text-sm font-medium text-[#020E1C]">{label}</span>
+      {/* On a phone the address gets its own line, so it is never cut short. */}
+      <code className="order-last w-full break-all text-sm text-gray-700 sm:order-none sm:w-auto sm:min-w-0 sm:flex-1">
+        {url}
+      </code>
+      <button
+        type="button"
+        onClick={copy}
+        className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 text-sm font-medium text-gray-700 hover:bg-gray-100"
+      >
+        {copied ? <Check className="h-4 w-4" aria-hidden /> : <Copy className="h-4 w-4" aria-hidden />}
+        {copied ? 'Copied' : 'Copy'}
+        <span className="sr-only"> {label} link</span>
+      </button>
+    </li>
+  );
+}
+
+function TrafficSourcesSection() {
+  const [days, setDays] = useState<number>(30);
+  const [data, setData] = useCachedState<SourceAnalytics | null>('admin:source-analytics', null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    getSourceAnalytics(days)
+      .then((result) => {
+        if (cancelled) return;
+        setData(result);
+        setError(null);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : 'Could not load visitor sources.');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [days, setData]);
+
+  const loading = !error && data?.days !== days;
+  const rangeLabel = RANGES.find((r) => r.days === days)?.label ?? `${days} days`;
+  const largest = data?.sources[0]?.visits ?? 0;
+  const siteUrl = getSiteUrl();
+
+  return (
+    <Section
+      title="Where visitors come from"
+      hint="One visit per visitor per source per day. Bots and your own visits are left out. Days are UTC."
+      actions={<RangePicker days={days} onChange={setDays} />}
+    >
+      {error ? (
+        <p className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</p>
+      ) : !data ? (
+        <div className="flex justify-center py-16">
+          <Loader2 className="h-8 w-8 animate-spin text-[#6E0114]" />
+        </div>
+      ) : (
+        <div className={`space-y-4 transition-opacity ${loading ? 'opacity-60' : ''}`}>
+          <div className="grid grid-cols-2 gap-4">
+            <StatTile label="Today" value={data.today} />
+            <StatTile label={`Last ${rangeLabel}`} value={data.total} />
+          </div>
+
+          <div className="rounded-lg border border-gray-200 bg-[#FFFFF3] p-4 sm:p-6">
+            <h3 className="mb-4 text-lg font-semibold text-[#020E1C]">Visits by source, last {rangeLabel}</h3>
+            {data.sources.length === 0 ? (
+              <p className="py-8 text-center text-sm text-gray-500">
+                No visits recorded in this range yet. Counting starts from the day this was added.
+              </p>
+            ) : (
+              <ol className="space-y-3">
+                {data.sources.map((row) => {
+                  const share = data.total > 0 ? Math.round((row.visits / data.total) * 100) : 0;
+                  return (
+                    <li key={row.source}>
+                      <div className="flex items-baseline justify-between gap-3 text-sm">
+                        <span className="min-w-0 truncate font-medium text-[#020E1C]">
+                          {SOURCE_LABELS[row.source] ?? row.source}
+                        </span>
+                        <span className="shrink-0 tabular-nums text-[#020E1C]">
+                          <span className="font-semibold">{row.visits.toLocaleString()}</span>
+                          <span className="ml-2 text-gray-500">{share}%</span>
+                        </span>
+                      </div>
+                      <div className="mt-1 h-2 rounded bg-gray-200" aria-hidden>
+                        <div
+                          className="h-2 rounded bg-[#6E0114]"
+                          style={{ width: `${largest > 0 ? Math.max((row.visits / largest) * 100, 1) : 0}%` }}
+                        />
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+            <p className="mt-4 text-xs text-gray-500">
+              &ldquo;Direct or unknown&rdquo; is people who typed the address or used a bookmark, plus clicks from
+              apps that hide where they came from.
+            </p>
+          </div>
+
+          <div className="rounded-lg border border-gray-200 bg-[#FFFFF3] p-4 sm:p-6">
+            <h3 className="text-lg font-semibold text-[#020E1C]">Links for your bios</h3>
+            <p className="mt-1 text-sm text-gray-600">
+              Apps like TikTok often hide where a click came from. Put the matching link in each bio and every
+              click is counted under that platform for certain. The ending works on any page of the site, and any
+              other word (?from=flyer) shows up as its own row.
+            </p>
+            <ul className="mt-3 divide-y divide-gray-200">
+              {BIO_LINKS.map((link) => (
+                <BioLink key={link.source} label={link.label} url={`${siteUrl}/?from=${link.source}`} />
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+    </Section>
+  );
+}
+
 export function AnalyticsTab() {
   return (
     <div className="space-y-10">
       <ListingViewsSection />
+      <TrafficSourcesSection />
       {/* New analytics sections go here, one component each. */}
     </div>
   );
