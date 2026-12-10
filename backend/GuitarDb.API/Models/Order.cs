@@ -57,6 +57,14 @@ public class Order
     [BsonIgnoreIfNull]
     public string? GuestSessionId { get; set; }
 
+    /// <summary>
+    /// Where the buyer came from ("tiktok"): their latest tagged arrival before the
+    /// order, else where they came from when they created their account. Null when unknown.
+    /// </summary>
+    [BsonElement("traffic_source")]
+    [BsonIgnoreIfNull]
+    public string? TrafficSource { get; set; }
+
     [BsonElement("guest_email")]
     [BsonIgnoreIfNull]
     public string? GuestEmail { get; set; }

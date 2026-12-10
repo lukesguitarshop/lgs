@@ -32,6 +32,7 @@ public class MongoDbService
     private readonly IMongoCollection<ListingViewDay> _listingViewDaysCollection;
     private readonly IMongoCollection<SiteVisitMark> _siteVisitMarksCollection;
     private readonly IMongoCollection<SiteVisitDay> _siteVisitDaysCollection;
+    private readonly IMongoCollection<SiteVisitTouch> _siteVisitTouchesCollection;
     private readonly IMongoCollection<ScheduledJobRun> _scheduledJobRunsCollection;
     private readonly IMongoCollection<DiscountCode> _discountCodesCollection;
     private readonly IMongoCollection<DiscountRedemption> _discountRedemptionsCollection;
@@ -76,6 +77,7 @@ public class MongoDbService
         _listingViewDaysCollection = database.GetCollection<ListingViewDay>("listing_view_days");
         _siteVisitMarksCollection = database.GetCollection<SiteVisitMark>("site_visit_marks");
         _siteVisitDaysCollection = database.GetCollection<SiteVisitDay>("site_visit_days");
+        _siteVisitTouchesCollection = database.GetCollection<SiteVisitTouch>("site_visit_touches");
         _scheduledJobRunsCollection = database.GetCollection<ScheduledJobRun>("scheduled_job_runs");
         _discountCodesCollection = database.GetCollection<DiscountCode>("discount_codes");
         _discountRedemptionsCollection = database.GetCollection<DiscountRedemption>("discount_redemptions");
@@ -204,6 +206,32 @@ public class MongoDbService
                 new CreateIndexModel<SiteVisitDay>(
                     Builders<SiteVisitDay>.IndexKeys.Ascending(d => d.Day).Ascending(d => d.Source),
                     new CreateIndexOptions { Name = "day_source_idx", Unique = true })
+            );
+
+            // Arrivals kept for tracing sign-ups and orders back to a source.
+            await _siteVisitTouchesCollection.Indexes.CreateOneAsync(
+                new CreateIndexModel<SiteVisitTouch>(
+                    Builders<SiteVisitTouch>.IndexKeys.Ascending(t => t.VisitorId),
+                    new CreateIndexOptions { Name = "visitor_id_idx" })
+            );
+            await _siteVisitTouchesCollection.Indexes.CreateOneAsync(
+                new CreateIndexModel<SiteVisitTouch>(
+                    Builders<SiteVisitTouch>.IndexKeys.Ascending(t => t.UserId),
+                    new CreateIndexOptions { Name = "user_id_idx" })
+            );
+            await _siteVisitTouchesCollection.Indexes.CreateOneAsync(
+                new CreateIndexModel<SiteVisitTouch>(
+                    Builders<SiteVisitTouch>.IndexKeys.Ascending(t => t.Source).Descending(t => t.CreatedAt),
+                    new CreateIndexOptions { Name = "source_created_idx" })
+            );
+            await _siteVisitTouchesCollection.Indexes.CreateOneAsync(
+                new CreateIndexModel<SiteVisitTouch>(
+                    Builders<SiteVisitTouch>.IndexKeys.Ascending(t => t.CreatedAt),
+                    new CreateIndexOptions
+                    {
+                        Name = "visit_touch_ttl_idx",
+                        ExpireAfter = TimeSpan.FromDays(SiteVisitTouch.RetentionDays)
+                    })
             );
 
             // Watcher counts group favorites by listing.
@@ -700,6 +728,16 @@ public class MongoDbService
     {
         order.Id = null;
         order.CreatedAt = DateTime.UtcNow;
+
+        try
+        {
+            order.TrafficSource ??= await GetSourceForUserAsync(order.UserId, order.CreatedAt);
+        }
+        catch (Exception ex)
+        {
+            // Knowing where a buyer came from is a nicety; it must never cost an order.
+            _logger.LogWarning(ex, "Could not work out the traffic source for an order");
+        }
 
         await _ordersCollection.InsertOneAsync(order);
         var orderId = order.PaymentMethod == "paypal" ? order.PayPalOrderId : order.StripeSessionId;
@@ -1494,6 +1532,99 @@ public class MongoDbService
             Builders<SiteVisitDay>.Update.Inc(d => d.Count, 1L),
             new UpdateOptions { IsUpsert = true });
         return true;
+    }
+
+    /// <summary>Keeps one arrival from a named source so later sign-ups and orders can be traced to it.</summary>
+    public async Task RecordSiteVisitTouchAsync(string source, string? visitorId, string? userId)
+    {
+        if (source == TrafficSources.Direct) return;
+        if (visitorId == null && !IsValidObjectId(userId)) return;
+
+        await _siteVisitTouchesCollection.InsertOneAsync(new SiteVisitTouch
+        {
+            Source = source,
+            VisitorId = visitorId,
+            UserId = IsValidObjectId(userId) ? userId : null,
+            CreatedAt = DateTime.UtcNow
+        });
+    }
+
+    /// <summary>This browser's arrivals now belong to this account (it signed in or registered).</summary>
+    public async Task LinkSiteVisitorToUserAsync(string visitorId, string userId)
+    {
+        if (!IsValidObjectId(userId)) return;
+        var b = Builders<SiteVisitTouch>.Filter;
+        await _siteVisitTouchesCollection.UpdateManyAsync(
+            b.Eq(t => t.VisitorId, visitorId) & b.Eq(t => t.UserId, null),
+            Builders<SiteVisitTouch>.Update.Set(t => t.UserId, userId));
+    }
+
+    /// <summary>The source of this browser's latest arrival inside the attribution window, if any.</summary>
+    public async Task<string?> GetSourceForVisitorAsync(string visitorId, DateTime utcNow)
+    {
+        var b = Builders<SiteVisitTouch>.Filter;
+        var touch = await _siteVisitTouchesCollection
+            .Find(b.Eq(t => t.VisitorId, visitorId) & b.Gte(t => t.CreatedAt, TrafficSources.WindowStart(utcNow)))
+            .SortByDescending(t => t.CreatedAt)
+            .FirstOrDefaultAsync();
+        return touch?.Source;
+    }
+
+    /// <summary>
+    /// Where this customer came from, as of <paramref name="utcNow"/>: their latest
+    /// arrival inside the attribution window, else the source their account was created from.
+    /// </summary>
+    public async Task<string?> GetSourceForUserAsync(string? userId, DateTime utcNow)
+    {
+        if (!IsValidObjectId(userId)) return null;
+
+        var b = Builders<SiteVisitTouch>.Filter;
+        var touch = await _siteVisitTouchesCollection
+            .Find(b.Eq(t => t.UserId, userId) & b.Gte(t => t.CreatedAt, TrafficSources.WindowStart(utcNow)))
+            .SortByDescending(t => t.CreatedAt)
+            .FirstOrDefaultAsync();
+        if (touch != null) return touch.Source;
+
+        var user = await GetUserByIdAsync(userId!);
+        return user?.SignupSource;
+    }
+
+    public async Task SetUserSignupSourceAsync(string userId, string source)
+    {
+        await _usersCollection.UpdateOneAsync(
+            Builders<User>.Filter.Eq(u => u.Id, userId),
+            Builders<User>.Update.Set(u => u.SignupSource, source));
+    }
+
+    /// <summary>Arrivals from <paramref name="source"/> since <paramref name="fromUtc"/>, newest first.</summary>
+    public async Task<List<SiteVisitTouch>> GetSiteVisitTouchesAsync(string source, DateTime fromUtc, int limit)
+    {
+        var b = Builders<SiteVisitTouch>.Filter;
+        return await _siteVisitTouchesCollection
+            .Find(b.Eq(t => t.Source, source) & b.Gte(t => t.CreatedAt, fromUtc))
+            .SortByDescending(t => t.CreatedAt)
+            .Limit(limit)
+            .ToListAsync();
+    }
+
+    /// <summary>Accounts created since <paramref name="fromUtc"/> whose source is known, newest first.</summary>
+    public async Task<List<User>> GetUsersWithSignupSourceAsync(DateTime fromUtc)
+    {
+        var b = Builders<User>.Filter;
+        return await _usersCollection
+            .Find(b.Ne(u => u.SignupSource, null) & b.Gte(u => u.CreatedAt, fromUtc))
+            .SortByDescending(u => u.CreatedAt)
+            .ToListAsync();
+    }
+
+    /// <summary>Orders placed since <paramref name="fromUtc"/> whose buyer's source is known, newest first.</summary>
+    public async Task<List<Order>> GetOrdersWithSourceAsync(DateTime fromUtc)
+    {
+        var b = Builders<Order>.Filter;
+        return await _ordersCollection
+            .Find(b.Ne(o => o.TrafficSource, null) & b.Gte(o => o.CreatedAt, fromUtc))
+            .SortByDescending(o => o.CreatedAt)
+            .ToListAsync();
     }
 
     /// <summary>Per-source daily visit rows from <paramref name="fromDay"/> (yyyy-MM-dd) onward.</summary>

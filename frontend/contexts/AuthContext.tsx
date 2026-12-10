@@ -22,6 +22,7 @@ import {
 import { clearCart } from '@/lib/cart';
 import { trackLogin, trackSignUp } from '@/lib/analytics';
 import { clearAdminCache } from '@/lib/admin-cache';
+import { linkVisitorToAccount } from '@/lib/visit-source';
 
 interface AuthContextType {
   user: User | null;
@@ -114,6 +115,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     initAuth();
   }, []);
+
+  // Whoever is signed in here owns this browser's earlier arrivals (?from=tiktok), so
+  // their orders can be traced to them. Not for admins, and not while an admin is
+  // signed in as a customer: that browser's history is the admin's.
+  useEffect(() => {
+    if (user && !user.isGuest && !user.isAdmin && !impersonation) {
+      linkVisitorToAccount(user.id);
+    }
+  }, [user, impersonation]);
 
   const login = useCallback(async (email: string, password: string) => {
     const response = await authLogin(email, password);

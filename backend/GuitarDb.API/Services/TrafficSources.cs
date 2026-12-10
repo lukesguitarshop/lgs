@@ -72,6 +72,28 @@ public static partial class TrafficSources
     [GeneratedRegex("^[a-z0-9][a-z0-9._-]{0,39}$")]
     private static partial Regex SafeKey();
 
+    [GeneratedRegex("^[A-Za-z0-9-]{16,64}$")]
+    private static partial Regex SafeVisitorId();
+
+    /// <summary>How long after an arrival a sign-up or order still counts as coming from it.</summary>
+    public const int AttributionWindowDays = 30;
+
+    public static DateTime WindowStart(DateTime utcNow) => utcNow.AddDays(-AttributionWindowDays);
+
+    /// <summary>The browser's own random id, or null when it isn't one.</summary>
+    public static string? CleanVisitorId(string? visitorId)
+    {
+        var value = visitorId?.Trim();
+        return value != null && SafeVisitorId().IsMatch(value) ? value : null;
+    }
+
+    /// <summary>Whether <paramref name="source"/> is a key this class could have produced.</summary>
+    public static bool IsSourceKey(string? source) => source != null && SafeKey().IsMatch(source);
+
+    /// <summary>The first moment of a range of <paramref name="days"/> days ending today (UTC).</summary>
+    public static DateTime RangeStartUtc(DateTime utcNow, int days) =>
+        DateTime.SpecifyKind(utcNow.Date.AddDays(-(days - 1)), DateTimeKind.Utc);
+
     /// <summary>
     /// The source of one visit. The link's own tag is trusted first, since apps such as
     /// TikTok often hide the page the visitor came from; then the referring page; then a

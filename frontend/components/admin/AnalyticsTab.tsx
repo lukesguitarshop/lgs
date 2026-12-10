@@ -3,8 +3,18 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import Image from 'next/image';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { Check, Copy, Eye, Loader2 } from 'lucide-react';
-import { getSourceAnalytics, getViewAnalytics, type SourceAnalytics, type ViewAnalytics } from '@/lib/api';
+import Link from 'next/link';
+import { Check, ChevronDown, Copy, Eye, Loader2 } from 'lucide-react';
+import {
+  getSourceAnalytics,
+  getSourceDetail,
+  getViewAnalytics,
+  type SourceAnalytics,
+  type SourceDetail,
+  type SourcePerson,
+  type ViewAnalytics,
+} from '@/lib/api';
+import { formatPrice } from '@/lib/format';
 import { getSiteUrl, listingPath } from '@/lib/seo';
 import { useCachedState } from '@/lib/admin-cache';
 
@@ -283,6 +293,127 @@ function BioLink({ label, url }: { label: string; url: string }) {
   );
 }
 
+function plural(count: number, word: string): string {
+  return `${count.toLocaleString()} ${word}${count === 1 ? '' : 's'}`;
+}
+
+function formatMoment(iso: string): string {
+  return new Date(iso).toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
+function PersonLink({ person }: { person: SourcePerson }) {
+  return (
+    <Link href={`/admin/user/${person.id}`} className="font-medium text-[#6E0114] underline underline-offset-2">
+      {person.full_name || person.email || 'Customer'}
+    </Link>
+  );
+}
+
+function DetailList({ title, empty, children }: { title: string; empty: string; children: ReactNode[] }) {
+  return (
+    <div>
+      <h4 className="text-sm font-semibold text-[#020E1C]">{title}</h4>
+      {children.length === 0 ? (
+        <p className="mt-1 text-sm text-gray-500">{empty}</p>
+      ) : (
+        <ul className="mt-1 divide-y divide-gray-200 text-sm">{children}</ul>
+      )}
+    </div>
+  );
+}
+
+/** What opens under a source: who signed up from it, what they bought, and its recent visits. */
+function SourceDetailPanel({ source, days }: { source: string; days: number }) {
+  const [detail, setDetail] = useState<SourceDetail | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    getSourceDetail(source, days)
+      .then((result) => {
+        if (cancelled) return;
+        setDetail(result);
+        setError(null);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : 'Could not load this source.');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [source, days]);
+
+  if (error) {
+    return <p className="mt-3 rounded border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>;
+  }
+  if (!detail || detail.source !== source || detail.days !== days) {
+    return (
+      <div className="flex justify-center py-6">
+        <Loader2 className="h-6 w-6 animate-spin text-[#6E0114]" />
+      </div>
+    );
+  }
+
+  const name = SOURCE_LABELS[source] ?? source;
+
+  return (
+    <div className="mt-3 space-y-5 rounded-md border border-gray-200 bg-white p-4">
+      <DetailList title="Accounts created" empty={`Nobody from ${name} has created an account in this range.`}>
+        {detail.accounts.map((account) => (
+          <li key={account.id} className="flex flex-wrap items-baseline justify-between gap-x-3 py-2">
+            <span className="min-w-0">
+              <PersonLink person={account} />
+              {account.email && <span className="ml-2 break-all text-gray-600">{account.email}</span>}
+              {!account.email_verified && <span className="ml-2 text-xs text-gray-500">not verified yet</span>}
+            </span>
+            <span className="shrink-0 text-xs text-gray-500">{formatMoment(account.created_at)}</span>
+          </li>
+        ))}
+      </DetailList>
+
+      <DetailList title="Orders" empty={`Nobody from ${name} has bought anything in this range.`}>
+        {detail.orders.map((order) => (
+          <li key={order.id} className="flex flex-wrap items-baseline justify-between gap-x-3 py-2">
+            <span className="min-w-0">
+              <span className="text-[#020E1C]">{order.items.join(', ') || 'Order'}</span>
+              <span className="ml-2 text-gray-600">
+                {order.buyer ? <PersonLink person={order.buyer} /> : 'Unknown buyer'}
+              </span>
+              {order.status !== 'completed' && <span className="ml-2 text-xs text-gray-500">{order.status}</span>}
+            </span>
+            <span className="shrink-0 tabular-nums">
+              <span className="font-semibold text-[#020E1C]">{formatPrice(order.total)}</span>
+              <span className="ml-2 text-xs text-gray-500">{formatMoment(order.created_at)}</span>
+            </span>
+          </li>
+        ))}
+      </DetailList>
+
+      <DetailList title="Recent visits" empty="No visits with details in this range.">
+        {detail.recent_visits.map((visit, index) => (
+          <li key={`${visit.at}-${index}`} className="flex items-baseline justify-between gap-3 py-2">
+            <span className="min-w-0">
+              {visit.user ? <PersonLink person={visit.user} /> : <span className="text-gray-600">Anonymous visitor</span>}
+            </span>
+            <span className="shrink-0 text-xs text-gray-500">{formatMoment(visit.at)}</span>
+          </li>
+        ))}
+      </DetailList>
+
+      <p className="text-xs text-gray-500">
+        A visitor shows a name once they create an account or sign in on the same phone or computer. An order counts
+        for {name} when the buyer arrived from it in the 30 days before, or created their account from it. Shows the
+        latest 50 visits.
+      </p>
+    </div>
+  );
+}
+
 function TrafficSourcesSection() {
   const [days, setDays] = useState<number>(30);
   const [data, setData] = useCachedState<SourceAnalytics | null>('admin:source-analytics', null);
@@ -307,6 +438,7 @@ function TrafficSourcesSection() {
   const loading = !error && data?.days !== days;
   const rangeLabel = RANGES.find((r) => r.days === days)?.label ?? `${days} days`;
   const largest = data?.sources[0]?.visits ?? 0;
+  const [open, setOpen] = useState<string | null>(null);
   const siteUrl = getSiteUrl();
 
   return (
@@ -335,14 +467,23 @@ function TrafficSourcesSection() {
                 No visits recorded in this range yet. Counting starts from the day this was added.
               </p>
             ) : (
-              <ol className="space-y-3">
+              <ol className="divide-y divide-gray-200">
                 {data.sources.map((row) => {
                   const share = data.total > 0 ? Math.round((row.visits / data.total) * 100) : 0;
-                  return (
-                    <li key={row.source}>
+                  // "Direct" and the folded tail are not one source, so there is nothing to open.
+                  const canOpen = row.source !== 'direct' && row.source !== 'everything_else';
+                  const isOpen = canOpen && open === row.source;
+                  const summary = (
+                    <>
                       <div className="flex items-baseline justify-between gap-3 text-sm">
-                        <span className="min-w-0 truncate font-medium text-[#020E1C]">
-                          {SOURCE_LABELS[row.source] ?? row.source}
+                        <span className="flex min-w-0 items-center gap-1.5 font-medium text-[#020E1C]">
+                          <span className="truncate">{SOURCE_LABELS[row.source] ?? row.source}</span>
+                          {canOpen && (
+                            <ChevronDown
+                              className={`h-4 w-4 shrink-0 text-gray-400 transition-transform ${isOpen ? 'rotate-180' : ''}`}
+                              aria-hidden
+                            />
+                          )}
                         </span>
                         <span className="shrink-0 tabular-nums text-[#020E1C]">
                           <span className="font-semibold">{row.visits.toLocaleString()}</span>
@@ -355,12 +496,36 @@ function TrafficSourcesSection() {
                           style={{ width: `${largest > 0 ? Math.max((row.visits / largest) * 100, 1) : 0}%` }}
                         />
                       </div>
+                      {canOpen && (
+                        <p className="mt-1.5 text-xs text-gray-600">
+                          {plural(row.accounts, 'account')} created · {plural(row.orders, 'order')}
+                          {row.orders > 0 && ` · ${formatPrice(row.revenue)}`}
+                        </p>
+                      )}
+                    </>
+                  );
+                  return (
+                    <li key={row.source} className="py-3 first:pt-0">
+                      {canOpen ? (
+                        <button
+                          type="button"
+                          onClick={() => setOpen(isOpen ? null : row.source)}
+                          aria-expanded={isOpen}
+                          className="-mx-2 block w-[calc(100%+1rem)] rounded px-2 py-1 text-left hover:bg-black/[0.03]"
+                        >
+                          {summary}
+                        </button>
+                      ) : (
+                        <div className="py-1">{summary}</div>
+                      )}
+                      {isOpen && <SourceDetailPanel source={row.source} days={days} />}
                     </li>
                   );
                 })}
               </ol>
             )}
             <p className="mt-4 text-xs text-gray-500">
+              Tap a source to see its visits, the accounts created from it and what those people bought.
               &ldquo;Direct or unknown&rdquo; is people who typed the address or used a bookmark, plus clicks from
               apps that hide where they came from.
             </p>

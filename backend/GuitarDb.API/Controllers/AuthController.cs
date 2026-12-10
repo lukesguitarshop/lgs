@@ -71,6 +71,10 @@ public class AuthController : ControllerBase
                 existingUser.PasswordHash = _authService.HashPassword(request.Password);
                 existingUser.FullName = CleanName(request.FullName);
                 await _mongoDbService.UpdateUserAsync(existingUser.Id!, existingUser);
+                if (existingUser.SignupSource == null)
+                {
+                    await RecordSignupSourceAsync(existingUser.Id!, request.VisitorId);
+                }
 
                 var newVerificationToken = await _mongoDbService.CreateEmailVerificationTokenAsync(existingUser.Id!);
                 var frontendUrl = _configuration["FrontendUrl"] ?? "http://localhost:3000";
@@ -98,6 +102,7 @@ public class AuthController : ControllerBase
         await _mongoDbService.CreateUserAsync(user);
         _logger.LogInformation("User registered: {Email}", email);
         await _mongoDbService.LogActivityAsync(user.Id!, "registered", "Created an account");
+        await RecordSignupSourceAsync(user.Id!, request.VisitorId);
 
         // Link any guest orders to the new user account
         var linkedCount = 0;
@@ -131,6 +136,27 @@ public class AuthController : ControllerBase
         }
 
         return Ok(new { message = "Registration successful! Please check your email to verify your account." });
+    }
+
+    /// <summary>
+    /// Notes where a new account's owner arrived from (their browser's latest tagged
+    /// arrival), and ties that browser's arrivals to the account. Best-effort.
+    /// </summary>
+    private async Task RecordSignupSourceAsync(string userId, string? rawVisitorId)
+    {
+        try
+        {
+            var visitorId = TrafficSources.CleanVisitorId(rawVisitorId);
+            if (visitorId == null) return;
+
+            var source = await _mongoDbService.GetSourceForVisitorAsync(visitorId, DateTime.UtcNow);
+            if (source != null) await _mongoDbService.SetUserSignupSourceAsync(userId, source);
+            await _mongoDbService.LinkSiteVisitorToUserAsync(visitorId, userId);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not record the signup source for user {UserId}", userId);
+        }
     }
 
     /// <summary>
@@ -680,6 +706,9 @@ public class RegisterRequest
     public string Password { get; set; } = string.Empty;
     public string FullName { get; set; } = string.Empty;
     public string? GuestSessionId { get; set; }
+
+    /// <summary>The browser's random visitor id (see VisitsController), to trace the sign-up to a source.</summary>
+    public string? VisitorId { get; set; }
 }
 
 public class LoginRequest

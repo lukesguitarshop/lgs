@@ -1,6 +1,7 @@
 // Auth utility functions for managing user authentication
 
 import api, { ApiError } from './api';
+import { getVisitorId } from './visitor-id';
 
 const TOKEN_KEY = 'auth_token';
 const USER_KEY = 'auth_user';
@@ -236,6 +237,8 @@ export async function register(
     email,
     password,
     fullName,
+    // Lets the admin see which link (TikTok, Instagram...) this account came from.
+    visitorId: getVisitorId(),
   });
 
   // If token is returned (shouldn't happen with new flow, but handle for compatibility)

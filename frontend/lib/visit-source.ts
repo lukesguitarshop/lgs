@@ -4,6 +4,7 @@
 // bots and admins.
 
 import { getToken } from './auth';
+import { getVisitorId } from './visitor-id';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:5000/api';
 
@@ -17,6 +18,33 @@ const INTERNAL_TAGS = ['admin', 'listing'];
 const CLICK_ID_PARAMS = ['ttclid', 'fbclid', 'gclid'];
 
 const SENT_KEY = 'lgs:visit-source-sent';
+const LINKED_KEY = 'lgs:visitor-linked';
+
+/**
+ * Once signed in, tell the server this browser's earlier arrivals belong to the
+ * account. Once per account per browser session. Fire-and-forget.
+ */
+export function linkVisitorToAccount(userId: string): void {
+  const token = getToken();
+  const visitorId = getVisitorId();
+  if (!token || !visitorId) return;
+
+  try {
+    if (window.sessionStorage.getItem(LINKED_KEY) === userId) return;
+    window.sessionStorage.setItem(LINKED_KEY, userId);
+  } catch {
+    // Storage blocked: getVisitorId would have returned null already.
+  }
+
+  fetch(`${API_BASE_URL}/visits/link`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ visitorId }),
+    keepalive: true,
+  }).catch(() => {
+    // Best-effort.
+  });
+}
 
 export interface LandingClues {
   tag: string | null;
@@ -91,7 +119,7 @@ export function recordVisitSource(): void {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
-    body: JSON.stringify(clues),
+    body: JSON.stringify({ ...clues, visitorId: getVisitorId() }),
     keepalive: true,
   }).catch(() => {
     // Visit counting is best-effort; ignore failures.

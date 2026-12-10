@@ -128,4 +128,38 @@ public class TrafficSourcesTests
         Assert.Equal((100 - 12) + (100 - 13) + (100 - 14), last.Visits);
         Assert.Equal(summary.Total, summary.BySource.Sum(s => s.Visits));
     }
+
+    [Theory]
+    [InlineData("3f2b8c1e-9a4d-4e6f-b1c2-0d9e8f7a6b5c", true)]
+    [InlineData("  3f2b8c1e9a4d4e6fb1c20d9e8f7a6b5c ", true)]
+    [InlineData("short", false)]
+    [InlineData("has spaces in the middle of it", false)]
+    [InlineData("{\"$ne\":null}aaaaaaaaaaaa", false)]
+    [InlineData(null, false)]
+    public void A_visitor_id_is_only_kept_when_it_looks_like_one(string? raw, bool kept)
+    {
+        Assert.Equal(kept, TrafficSources.CleanVisitorId(raw) != null);
+    }
+
+    [Fact]
+    public void The_attribution_window_is_thirty_days_back()
+    {
+        Assert.Equal(Today.AddDays(-30), TrafficSources.WindowStart(Today));
+    }
+
+    [Fact]
+    public void A_range_starts_at_midnight_utc_on_its_first_day()
+    {
+        Assert.Equal(new DateTime(2026, 12, 4, 0, 0, 0, DateTimeKind.Utc), TrafficSources.RangeStartUtc(Today, 7));
+    }
+
+    [Theory]
+    [InlineData("tiktok", true)]
+    [InlineData("thegearpage.net", true)]
+    [InlineData("Not A Key", false)]
+    [InlineData("", false)]
+    public void Only_plain_keys_are_looked_up_as_sources(string source, bool ok)
+    {
+        Assert.Equal(ok, TrafficSources.IsSourceKey(source));
+    }
 }

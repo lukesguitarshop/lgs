@@ -789,7 +789,35 @@ export interface SourceAnalytics {
   total: number;
   today: number;
   /** Most visits first. `source` is a key such as "tiktok", "direct" or "reddit.com". */
-  sources: { source: string; visits: number }[];
+  sources: { source: string; visits: number; accounts: number; orders: number; revenue: number }[];
+}
+
+export interface SourcePerson {
+  id: string;
+  full_name: string;
+  email: string | null;
+}
+
+/** One source in detail. Sign-ups and orders are traced from the day that was added. */
+export interface SourceDetail {
+  source: string;
+  days: number;
+  daily: { date: string; visits: number }[];
+  /** Newest first, at most 50. `user` is set once that visitor has an account. */
+  recent_visits: { at: string; user: SourcePerson | null }[];
+  accounts: (SourcePerson & { created_at: string; email_verified: boolean })[];
+  orders: {
+    id: string;
+    created_at: string;
+    total: number;
+    status: string;
+    items: string[];
+    buyer: SourcePerson | null;
+  }[];
+}
+
+export async function getSourceDetail(source: string, days: number): Promise<SourceDetail> {
+  return api.authGet<SourceDetail>(`/admin/analytics/sources/${encodeURIComponent(source)}?days=${days}`);
 }
 
 export async function getSourceAnalytics(days: number): Promise<SourceAnalytics> {

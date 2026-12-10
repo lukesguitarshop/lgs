@@ -62,6 +62,14 @@ public class User
     [BsonElement("is_admin")]
     public bool IsAdmin { get; set; } = false;
 
+    /// <summary>
+    /// Where this person arrived from before creating the account ("tiktok"), as worked
+    /// out by <see cref="Services.TrafficSources"/>. Null when unknown.
+    /// </summary>
+    [BsonElement("signup_source")]
+    [BsonIgnoreIfNull]
+    public string? SignupSource { get; set; }
+
     [BsonElement("email_verified")]
     public bool EmailVerified { get; set; } = false;
 

@@ -1,4 +1,6 @@
 using GuitarDb.API.Services;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 
@@ -36,6 +38,14 @@ public class VisitsController : ControllerBase
 
         /// <summary>The name of a click id parameter on the landing address, e.g. "fbclid".</summary>
         public string? ClickId { get; set; }
+
+        /// <summary>A random id the browser keeps for itself, so a later sign-up can be traced back.</summary>
+        public string? VisitorId { get; set; }
+    }
+
+    public class LinkRequest
+    {
+        public string? VisitorId { get; set; }
     }
 
     /// <summary>
@@ -66,11 +76,45 @@ public class VisitsController : ControllerBase
 
             await _mongoDbService.RecordSiteVisitAsync(
                 source, ListingViewRules.VisitorKey(ip, userAgent, salt, DateTime.UtcNow));
+
+            var userId = User.Identity?.IsAuthenticated == true
+                ? User.FindFirst(ClaimTypes.NameIdentifier)?.Value
+                : null;
+            await _mongoDbService.RecordSiteVisitTouchAsync(
+                source, TrafficSources.CleanVisitorId(request?.VisitorId), userId);
         }
         catch (Exception ex)
         {
             // Visit counting must never surface as an error on the site.
             _logger.LogWarning(ex, "Failed to record a site visit");
+        }
+
+        return NoContent();
+    }
+
+    /// <summary>
+    /// Called once a visitor is signed in: the arrivals this browser reported while
+    /// anonymous now belong to the account, so its orders can be traced to them.
+    /// </summary>
+    [HttpPost("link")]
+    [Authorize]
+    [EnableRateLimiting("public-write")]
+    public async Task<IActionResult> LinkVisitor([FromBody] LinkRequest? request)
+    {
+        try
+        {
+            if (User.FindFirst("is_admin")?.Value == "true") return NoContent();
+
+            var visitorId = TrafficSources.CleanVisitorId(request?.VisitorId);
+            var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            if (visitorId != null && userId != null)
+            {
+                await _mongoDbService.LinkSiteVisitorToUserAsync(visitorId, userId);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to link a visitor to an account");
         }
 
         return NoContent();

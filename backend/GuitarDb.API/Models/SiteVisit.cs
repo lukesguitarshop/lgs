@@ -44,3 +44,34 @@ public class SiteVisitDay
     [BsonElement("count")]
     public long Count { get; set; }
 }
+
+/// <summary>
+/// One arrival from a named source (never "direct"), kept so a later sign-up or order
+/// can be traced back to it. The visitor id is a random value the browser made up for
+/// itself; the user id is filled in once that browser signs in or registers.
+/// Cleared after <see cref="RetentionDays"/> days.
+/// </summary>
+public class SiteVisitTouch
+{
+    public const int RetentionDays = 400;
+
+    [BsonId]
+    [BsonRepresentation(BsonType.ObjectId)]
+    public string? Id { get; set; }
+
+    [BsonElement("source")]
+    public string Source { get; set; } = string.Empty;
+
+    [BsonElement("visitor_id")]
+    [BsonIgnoreIfNull]
+    public string? VisitorId { get; set; }
+
+    [BsonElement("user_id")]
+    [BsonRepresentation(BsonType.ObjectId)]
+    [BsonIgnoreIfNull]
+    public string? UserId { get; set; }
+
+    [BsonElement("created_at")]
+    [BsonDateTimeOptions(Kind = DateTimeKind.Utc)]
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
