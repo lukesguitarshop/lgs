@@ -180,4 +180,50 @@ public class AdminAnalyticsController : ControllerBase
             })
         });
     }
+
+    /// <summary>
+    /// When and where guitars sell, from the finance transactions: by weekday, by time of
+    /// year, by sales channel and by price. <paramref name="year"/> narrows it to one
+    /// calendar year; without it, everything on record.
+    /// </summary>
+    [HttpGet("sales")]
+    public async Task<IActionResult> GetSales([FromQuery] int? year = null)
+    {
+        var transactions = await _mongoDbService.GetTransactionsAsync();
+        var summary = SalesAnalytics.Summarize(transactions, year, DateTime.UtcNow);
+
+        static object Money(SalesAnalytics.Bucket b) => new
+        {
+            sales = b.Sales,
+            revenue = b.Revenue,
+            profit = b.Profit,
+            average_profit = b.AverageProfit
+        };
+
+        return Ok(new
+        {
+            year,
+            years = summary.Years,
+            totals = Money(summary.Totals),
+            average_sale_price = summary.AverageSalePrice,
+            by_weekday = summary.ByWeekday.Select(w => new { weekday = w.Weekday, totals = Money(w.Totals) }),
+            by_month = summary.ByMonth.Select(m => new
+            {
+                month = m.Month,
+                totals = Money(m.Totals),
+                occurrences = m.Occurrences,
+                sales_per_year = m.SalesPerYear,
+                profit_per_year = m.ProfitPerYear
+            }),
+            by_year_month = summary.ByYearMonth.Select(m => new { year = m.Year, month = m.Month, totals = Money(m.Totals) }),
+            by_channel = summary.ByChannel.Select(c => new { channel = c.Channel, totals = Money(c.Totals) }),
+            by_price_band = summary.ByPriceBand.Select(b => new
+            {
+                min = b.Min,
+                max = b.Max,
+                totals = Money(b.Totals),
+                margin = b.Margin
+            })
+        });
+    }
 }

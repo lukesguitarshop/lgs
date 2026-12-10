@@ -823,3 +823,41 @@ export async function getSourceDetail(source: string, days: number): Promise<Sou
 export async function getSourceAnalytics(days: number): Promise<SourceAnalytics> {
   return api.authGet<SourceAnalytics>(`/admin/analytics/sources?days=${days}`);
 }
+
+export interface SalesBucket {
+  sales: number;
+  revenue: number;
+  profit: number;
+  average_profit: number;
+}
+
+/** When and where guitars sell, from the finance transactions. Trades count as sales. */
+export interface SalesAnalytics {
+  /** The year asked for, or null for everything on record. */
+  year: number | null;
+  /** Every year with a sale, ascending. */
+  years: number[];
+  totals: SalesBucket;
+  average_sale_price: number;
+  /** Monday (1) to Sunday (7). */
+  by_weekday: { weekday: number; totals: SalesBucket }[];
+  /**
+   * January (1) to December (12). `occurrences` is how many times the month falls inside
+   * the period covered; the per-year figures divide by it so months compare fairly.
+   */
+  by_month: {
+    month: number;
+    totals: SalesBucket;
+    occurrences: number;
+    sales_per_year: number;
+    profit_per_year: number;
+  }[];
+  by_year_month: { year: number; month: number; totals: SalesBucket }[];
+  by_channel: { channel: string; totals: SalesBucket }[];
+  /** `max` is exclusive; null on the open-ended top band. */
+  by_price_band: { min: number; max: number | null; totals: SalesBucket; margin: number }[];
+}
+
+export async function getSalesAnalytics(year: number | null): Promise<SalesAnalytics> {
+  return api.authGet<SalesAnalytics>(`/admin/analytics/sales${year ? `?year=${year}` : ''}`);
+}

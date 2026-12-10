@@ -17,6 +17,8 @@ import {
 import { formatPrice } from '@/lib/format';
 import { getSiteUrl, listingPath } from '@/lib/seo';
 import { useCachedState } from '@/lib/admin-cache';
+import { Section, StatTile } from './AnalyticsParts';
+import { SalesSection } from './SalesAnalyticsSection';
 
 /**
  * The admin Analytics page. Each kind of analytics is one <Section>, fed by its own
@@ -38,36 +40,6 @@ function formatDay(day: string, withYear = false): string {
     year: withYear ? 'numeric' : undefined,
     timeZone: 'UTC',
   });
-}
-
-function Section({ title, hint, actions, children }: {
-  title: string;
-  hint?: string;
-  actions?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <section className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-semibold text-[#020E1C]">{title}</h2>
-          {hint && <p className="mt-1 text-sm text-gray-600">{hint}</p>}
-        </div>
-        {actions}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-function StatTile({ label, value, note }: { label: string; value: number; note?: string }) {
-  return (
-    <div className="rounded-lg border border-gray-200 bg-[#FFFFF3] p-4">
-      <p className="text-sm text-gray-600">{label}</p>
-      <p className="mt-1 text-2xl font-semibold tabular-nums text-[#020E1C]">{value.toLocaleString()}</p>
-      {note && <p className="mt-1 text-xs text-gray-500">{note}</p>}
-    </div>
-  );
 }
 
 function RangePicker({ days, onChange }: { days: number; onChange: (days: number) => void }) {
@@ -553,6 +525,7 @@ function TrafficSourcesSection() {
 export function AnalyticsTab() {
   return (
     <div className="space-y-10">
+      <SalesSection />
       <ListingViewsSection />
       <TrafficSourcesSection />
       {/* New analytics sections go here, one component each. */}
