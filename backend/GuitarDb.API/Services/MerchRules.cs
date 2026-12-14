@@ -91,6 +91,21 @@ public static class MerchRules
         "XXS", "2XS", "XS", "S", "M", "L", "XL", "XXL", "2XL", "XXXL", "3XL", "4XL", "5XL", "6XL"
     };
 
+    /// <summary>
+    /// Whether an order to this country ships free to the buyer, with the shop paying
+    /// Printful's shipping itself. <paramref name="freeCountries"/> is a comma-separated
+    /// list of two-letter codes ("US" or "US,CA"); "*" means everywhere, empty means nowhere.
+    /// </summary>
+    public static bool ShipsFree(string? countryCode, string? freeCountries)
+    {
+        var country = (countryCode ?? "").Trim();
+        if (country.Length == 0) return false;
+
+        return (freeCountries ?? "")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Any(c => c == "*" || c.Equals(country, StringComparison.OrdinalIgnoreCase));
+    }
+
     public static int ClampQuantity(int quantity) => Math.Clamp(quantity, 1, MaxQuantityPerLine);
 
     public static long ToCents(decimal amount) =>

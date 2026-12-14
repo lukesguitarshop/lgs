@@ -50,6 +50,23 @@ public class MerchRulesTests
         Assert.Equal(new[] { "XS", "S", "M", "L", "XL", "2XL", "3XL", "One size" }, sorted);
     }
 
+    // ---- Free shipping ----
+
+    [Theory]
+    [InlineData("US", "US", true)]
+    [InlineData("us", "US", true)]
+    [InlineData("CA", "US", false)]
+    [InlineData("CA", "US, CA", true)]
+    [InlineData("DE", "*", true)]
+    [InlineData("US", "", false)]
+    [InlineData("US", null, false)]
+    [InlineData("", "*", false)]
+    [InlineData(null, "US", false)]
+    public void Shipping_is_free_only_to_the_listed_countries(string? country, string? freeCountries, bool expected)
+    {
+        Assert.Equal(expected, MerchRules.ShipsFree(country, freeCountries));
+    }
+
     // ---- Quantities and money ----
 
     [Theory]

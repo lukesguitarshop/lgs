@@ -194,7 +194,7 @@ export default function MerchDetail({ product }: { product: MerchProduct }) {
 
           <ul className="mt-8 space-y-2 border-t border-foreground/15 pt-5 text-sm leading-[1.5] text-foreground/65">
             <li>Printed when you order it, so allow a few days before it ships.</li>
-            <li>Ships from the printer, separately from any guitar. Shipping is worked out at checkout.</li>
+            <li>Free shipping on US orders. Ships from the printer, separately from any guitar.</li>
             <li>Made to order, so we can&apos;t take it back for a change of mind. If it arrives damaged or misprinted, we&apos;ll replace it.</li>
           </ul>
         </div>

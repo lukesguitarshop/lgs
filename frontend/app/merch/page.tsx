@@ -26,7 +26,7 @@ export default async function MerchPage() {
       </h1>
       <p className="mt-4 max-w-[58ch] text-base leading-[1.55] text-foreground/70">
         Shirts and sweatshirts from the shop. Each one is printed when you order it and ships
-        straight from the printer, separately from any guitar.
+        straight from the printer, separately from any guitar. Free shipping on US orders.
       </p>
 
       {products.length === 0 ? (

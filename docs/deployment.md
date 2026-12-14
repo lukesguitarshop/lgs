@@ -229,6 +229,10 @@ in Admin → Tools → Merch.
 | `Printful__WebhookSecret` | Any long random string. Lets Printful report shipments to the API; then press "Connect shipping updates" in the Merch tab once. Optional: without it the API still checks every 30 minutes. |
 | `Printful__AutoConfirm` | `false` leaves each order in Printful as a draft, which is not printed or charged until confirmed there. Use it to try the flow. Defaults to `true`. |
 
+Merch ships free to US addresses, with the shop paying Printful's shipping out of the sale; other
+countries are charged Printful's rate. `Merch__FreeShippingCountries` changes that: a
+comma-separated list of country codes (`US,CA`), `*` for everywhere, or empty to charge everyone.
+
 Setting up a product: design it in Printful, give every size a retail price, press
 "Sync from Printful" in the Merch tab, then "Put on sale". Prices are changed in Printful and
 synced again.

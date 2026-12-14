@@ -126,7 +126,7 @@ export default function MerchCartSection({
               {formatMerchPrice(subtotal, currency)}
             </span>
           </div>
-          <p className="mt-1 text-[13px] text-foreground/55">Shipping is worked out at checkout.</p>
+          <p className="mt-1 text-[13px] text-foreground/55">Free shipping on US orders.</p>
         </div>
         <Link
           href="/merch/checkout"

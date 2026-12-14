@@ -69,6 +69,12 @@ public class MerchOrderService
     /// </summary>
     private bool AutoConfirm => _configuration.GetValue<bool?>("Printful:AutoConfirm") ?? true;
 
+    /// <summary>
+    /// Countries whose buyers are not charged shipping; the shop pays Printful's shipping
+    /// out of the sale. The US by default, matching the site's free shipping on guitars.
+    /// </summary>
+    private string FreeShippingCountries => _configuration["Merch:FreeShippingCountries"] ?? "US";
+
     /// <summary>True when this Stripe session was created by the merch checkout.</summary>
     public static bool IsMerchSession(Session session) =>
         session.Metadata != null
@@ -197,7 +203,10 @@ public class MerchOrderService
         return (lines, null);
     }
 
-    /// <summary>Subtotal plus Printful's own shipping charge to this address.</summary>
+    /// <summary>
+    /// Subtotal plus what the buyer pays for shipping to this address: nothing where
+    /// shipping is free, otherwise Printful's own charge.
+    /// </summary>
     public async Task<(MerchQuote? Quote, string? Error)> QuoteAsync(List<MerchLine> lines, OrderShippingAddress address)
     {
         var (recipient, addressError) = PrintfulAddress.ToRecipient(address, null);
@@ -226,9 +235,13 @@ public class MerchOrderService
             return (null, "We can't ship these items to that address.");
         }
 
+        // Printful is still asked even when the buyer pays nothing: its answer is what
+        // says the address can be delivered to, and how long it will take.
+        var free = MerchRules.ShipsFree(recipient.CountryCode, FreeShippingCountries);
+
         return (new MerchQuote(
-            lines.Sum(l => l.LineTotal), rate.ParsedRate()!.Value, rate.Id,
-            "Standard shipping", rate.MinDeliveryDays, rate.MaxDeliveryDays, currency), null);
+            lines.Sum(l => l.LineTotal), free ? 0m : rate.ParsedRate()!.Value, rate.Id,
+            free ? "Free shipping" : "Standard shipping", rate.MinDeliveryDays, rate.MaxDeliveryDays, currency), null);
     }
 
     /// <summary>Builds the Stripe Checkout session for a priced, quoted cart.</summary>
