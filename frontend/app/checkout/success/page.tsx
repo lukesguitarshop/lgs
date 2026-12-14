@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { api } from '@/lib/api';
 import { clearCart, refreshPendingCart } from '@/lib/cart';
+import { clearMerchCart } from '@/lib/merch';
 import { useAuth } from '@/contexts/AuthContext';
 import { trackPurchase } from '@/lib/analytics';
 import { StateBlock } from '@/components/ui/state-block';
@@ -54,10 +55,16 @@ function CheckoutSuccessContent() {
       trackPurchase(orderId, checkoutData.total || 0, checkoutData.currency || 'USD');
       sessionStorage.removeItem('checkout_total');
 
-      // Clear the cart after checkout and dispatch event to update header
-      clearCart();
-      // Also refresh pending cart items (from accepted offers) in header
-      refreshPendingCart();
+      if (searchParams.get('kind') === 'merch') {
+        // A merch payment bought the merch only. Any guitars are still in the cart,
+        // waiting for their own checkout.
+        clearMerchCart();
+      } else {
+        // Clear the cart after checkout and dispatch event to update header
+        clearCart();
+        // Also refresh pending cart items (from accepted offers) in header
+        refreshPendingCart();
+      }
       setHasCompleted(true);
     };
 

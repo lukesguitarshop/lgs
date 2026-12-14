@@ -38,6 +38,7 @@ public class MongoDbService
     private readonly IMongoCollection<DiscountRedemption> _discountRedemptionsCollection;
     private readonly IMongoCollection<ProductPrice> _productPricesCollection;
     private readonly IMongoCollection<ProductOverride> _productOverridesCollection;
+    private readonly IMongoCollection<MerchProduct> _merchProductsCollection;
     private readonly ILogger<MongoDbService> _logger;
 
     public MongoDbService(IConfiguration configuration, ILogger<MongoDbService> logger)
@@ -83,6 +84,7 @@ public class MongoDbService
         _discountRedemptionsCollection = database.GetCollection<DiscountRedemption>("discount_redemptions");
         _productPricesCollection = database.GetCollection<ProductPrice>("product_prices");
         _productOverridesCollection = database.GetCollection<ProductOverride>("product_overrides");
+        _merchProductsCollection = database.GetCollection<MerchProduct>("merch_products");
 
         CreateIndexesAsync().GetAwaiter().GetResult();
     }
@@ -115,6 +117,12 @@ public class MongoDbService
             var paypalOrderIndex = Builders<Order>.IndexKeys.Ascending(o => o.PayPalOrderId);
             await _ordersCollection.Indexes.CreateOneAsync(
                 new CreateIndexModel<Order>(paypalOrderIndex, new CreateIndexOptions { Name = "paypal_order_id_idx", Unique = true, Sparse = true })
+            );
+
+            await _merchProductsCollection.Indexes.CreateOneAsync(
+                new CreateIndexModel<MerchProduct>(
+                    Builders<MerchProduct>.IndexKeys.Ascending(p => p.PrintfulProductId),
+                    new CreateIndexOptions { Name = "printful_product_id_idx", Unique = true })
             );
 
             var orderCreatedAtIndex = Builders<Order>.IndexKeys.Descending(o => o.CreatedAt);
@@ -2154,6 +2162,141 @@ public class MongoDbService
     {
         var filter = Builders<Conversation>.Filter.Eq(c => c.OfferStatus, "active");
         return await _conversationsCollection.CountDocumentsAsync(filter);
+    }
+
+    // ---- Merch (print-on-demand, fulfilled by Printful) ----
+
+    /// <summary>Products shoppers can buy, in the order they were first added.</summary>
+    public async Task<List<MerchProduct>> GetActiveMerchProductsAsync() =>
+        await _merchProductsCollection.Find(p => p.Active).SortBy(p => p.CreatedAt).ToListAsync();
+
+    /// <summary>Every product, hidden ones included, for the admin.</summary>
+    public async Task<List<MerchProduct>> GetAllMerchProductsAsync() =>
+        await _merchProductsCollection.Find(_ => true).SortBy(p => p.CreatedAt).ToListAsync();
+
+    public async Task<MerchProduct?> GetMerchProductByIdAsync(string id)
+    {
+        if (!ObjectId.TryParse(id, out _)) return null;
+        return await _merchProductsCollection.Find(p => p.Id == id).FirstOrDefaultAsync();
+    }
+
+    /// <summary>The products that hold any of these Printful variants.</summary>
+    public async Task<List<MerchProduct>> GetMerchProductsByVariantIdsAsync(IEnumerable<long> syncVariantIds)
+    {
+        var ids = syncVariantIds.Distinct().ToList();
+        if (ids.Count == 0) return new List<MerchProduct>();
+
+        var filter = Builders<MerchProduct>.Filter.ElemMatch(
+            p => p.Variants, v => ids.Contains(v.PrintfulSyncVariantId));
+        return await _merchProductsCollection.Find(filter).ToListAsync();
+    }
+
+    /// <summary>
+    /// Writes what Printful says about a product: its name, picture and variants. A
+    /// product seen for the first time is created hidden; one already here keeps its
+    /// visibility and its description. Returns true when the product was new.
+    /// </summary>
+    public async Task<bool> UpsertMerchProductFromPrintfulAsync(
+        long printfulProductId, string name, string? thumbnailUrl, List<MerchVariant> variants)
+    {
+        var now = DateTime.UtcNow;
+        var update = Builders<MerchProduct>.Update
+            .Set(p => p.Name, name)
+            .Set(p => p.ThumbnailUrl, thumbnailUrl)
+            .Set(p => p.Variants, variants)
+            .Set(p => p.SyncedAt, now)
+            .SetOnInsert(p => p.Active, false)
+            .SetOnInsert(p => p.CreatedAt, now);
+
+        var result = await _merchProductsCollection.UpdateOneAsync(
+            p => p.PrintfulProductId == printfulProductId, update, new UpdateOptions { IsUpsert = true });
+        return result.UpsertedId != null;
+    }
+
+    /// <summary>
+    /// Hides products that are no longer in the Printful store, so nothing can be bought
+    /// that Printful would refuse to make. Returns how many were hidden.
+    /// </summary>
+    public async Task<long> DeactivateMerchProductsNotInAsync(IEnumerable<long> printfulProductIds)
+    {
+        var keep = printfulProductIds.ToList();
+        var filter = Builders<MerchProduct>.Filter.Nin(p => p.PrintfulProductId, keep)
+            & Builders<MerchProduct>.Filter.Eq(p => p.Active, true);
+        var result = await _merchProductsCollection.UpdateManyAsync(
+            filter, Builders<MerchProduct>.Update.Set(p => p.Active, false));
+        return result.ModifiedCount;
+    }
+
+    /// <summary>The admin's edits to a product. A null argument leaves that field alone.</summary>
+    public async Task<bool> UpdateMerchProductAsync(string id, bool? active, string? description)
+    {
+        if (!ObjectId.TryParse(id, out _)) return false;
+
+        var updates = new List<UpdateDefinition<MerchProduct>>();
+        if (active.HasValue) updates.Add(Builders<MerchProduct>.Update.Set(p => p.Active, active.Value));
+        if (description != null)
+        {
+            var trimmed = description.Trim();
+            updates.Add(Builders<MerchProduct>.Update.Set(p => p.Description, trimmed.Length == 0 ? null : trimmed));
+        }
+        if (updates.Count == 0) return true;
+
+        var result = await _merchProductsCollection.UpdateOneAsync(
+            p => p.Id == id, Builders<MerchProduct>.Update.Combine(updates));
+        return result.MatchedCount > 0;
+    }
+
+    /// <summary>Merch orders, newest first.</summary>
+    public async Task<List<Order>> GetMerchOrdersAsync() =>
+        await _ordersCollection.Find(o => o.OrderType == OrderType.Merch)
+            .SortByDescending(o => o.CreatedAt)
+            .ToListAsync();
+
+    /// <summary>Merch orders Printful is still working on, recent enough to be worth asking about.</summary>
+    public async Task<List<Order>> GetOpenPrintfulOrdersAsync(int maxAgeDays)
+    {
+        var cutoff = DateTime.UtcNow.AddDays(-Math.Abs(maxAgeDays));
+        var open = new[]
+        {
+            PrintfulStatus.Draft, PrintfulStatus.Pending, PrintfulStatus.InProcess,
+            PrintfulStatus.OnHold, PrintfulStatus.Partial
+        };
+        var b = Builders<Order>.Filter;
+        var filter = b.Eq(o => o.OrderType, OrderType.Merch)
+            & b.Gte(o => o.CreatedAt, cutoff)
+            & b.In("printful.status", open);
+        return await _ordersCollection.Find(filter).ToListAsync();
+    }
+
+    /// <summary>
+    /// Takes the right to send an order to Printful. Only one caller wins while the order
+    /// is waiting to be sent (or a previous attempt failed), so the success page, the
+    /// Stripe webhook and an admin's retry cannot each send it.
+    /// </summary>
+    public async Task<bool> ClaimPrintfulSubmissionAsync(string orderId)
+    {
+        // An attempt that has sat "submitting" for minutes died part-way (a restart, a
+        // crash); it may be taken over rather than leaving the order stuck for good.
+        var stale = DateTime.UtcNow.AddMinutes(-5);
+        var b = Builders<Order>.Filter;
+        var filter = b.Eq(o => o.Id, orderId)
+            & b.Or(
+                b.In("printful.status", new[] { PrintfulStatus.NotSubmitted, PrintfulStatus.SubmitFailed }),
+                b.Eq("printful.status", PrintfulStatus.Submitting) & b.Lt("printful.updated_at", stale));
+        var update = Builders<Order>.Update
+            .Set("printful.status", PrintfulStatus.Submitting)
+            .Set("printful.updated_at", DateTime.UtcNow)
+            .Unset("printful.error");
+        var result = await _ordersCollection.UpdateOneAsync(filter, update);
+        return result.ModifiedCount > 0;
+    }
+
+    /// <summary>Replaces what the order knows about its Printful side.</summary>
+    public async Task SetOrderPrintfulAsync(string orderId, PrintfulFulfillment printful)
+    {
+        printful.UpdatedAt = DateTime.UtcNow;
+        await _ordersCollection.UpdateOneAsync(
+            o => o.Id == orderId, Builders<Order>.Update.Set(o => o.Printful, printful));
     }
 
     public async Task<long> CountOrdersAsync() =>

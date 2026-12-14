@@ -892,7 +892,9 @@ public class AdminController : ControllerBase
                 BuyerName = buyerName,
                 BuyerEmail = buyerEmail,
                 TrackingCarrier = order.TrackingCarrier,
-                TrackingNumber = order.TrackingNumber
+                TrackingNumber = order.TrackingNumber,
+                ShippingAmount = order.ShippingAmount,
+                PrintfulStatus = order.Printful?.Status
             });
         }
 
@@ -920,8 +922,9 @@ public class AdminController : ControllerBase
             return NotFound(new { error = "Failed to update order" });
         }
 
-        // Sync the same tracking onto each item's linked finance transaction.
-        foreach (var item in order.Items)
+        // Sync the same tracking onto each item's linked finance transaction. Merch has
+        // no such transaction: its items are not guitars from the books.
+        foreach (var item in order.OrderType == OrderType.Merch ? new List<OrderItem>() : order.Items)
         {
             await _mongoDbService.SetTransactionTrackingByListingAsync(
                 item.ListingId, item.ListingTitle, request.TrackingCarrier, request.TrackingNumber);
@@ -1125,6 +1128,10 @@ public class AdminController : ControllerBase
         public string BuyerEmail { get; set; } = string.Empty;
         public string? TrackingCarrier { get; set; }
         public string? TrackingNumber { get; set; }
+        /// <summary>Shipping the buyer paid, included in TotalAmount. Merch orders only.</summary>
+        public decimal ShippingAmount { get; set; }
+        /// <summary>Where a merch order stands with Printful; null on every other order.</summary>
+        public string? PrintfulStatus { get; set; }
     }
 
     public class UpdateOrderTrackingRequest

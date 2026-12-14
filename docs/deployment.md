@@ -216,6 +216,23 @@ flyctl secrets set KEY="value"
 # GitHub secrets: https://github.com/lukesguitarshop/guitar-price-database/settings/secrets/actions
 ```
 
+### Merch (Printful)
+
+Merch is printed and shipped by Printful. The shopper pays the site through Stripe; the API then
+sends the paid order to Printful. Nothing is sold until these are set and a product is switched on
+in Admin → Tools → Merch.
+
+| Fly.io secret | What it is |
+|---------------|------------|
+| `Printful__ApiToken` | A private token from Printful's developer portal. Required. |
+| `Printful__StoreId` | Only if the token covers more than one Printful store. |
+| `Printful__WebhookSecret` | Any long random string. Lets Printful report shipments to the API; then press "Connect shipping updates" in the Merch tab once. Optional: without it the API still checks every 30 minutes. |
+| `Printful__AutoConfirm` | `false` leaves each order in Printful as a draft, which is not printed or charged until confirmed there. Use it to try the flow. Defaults to `true`. |
+
+Setting up a product: design it in Printful, give every size a retail price, press
+"Sync from Printful" in the Merch tab, then "Put on sale". Prices are changed in Printful and
+synced again.
+
 ---
 
 ## Useful Commands
