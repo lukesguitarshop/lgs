@@ -17,6 +17,7 @@ import {
 import { ACTIVITY_TYPES, ActivityIcon } from '@/components/admin/activity-events';
 import { ReservationsTab } from '@/components/admin/ReservationsTab';
 import { InPersonSaleTab } from '@/components/admin/InPersonSaleTab';
+import MerchTab from '@/components/admin/MerchTab';
 
 interface ScraperResponse {
   success: boolean;
@@ -246,6 +247,13 @@ function OtherToolsContent() {
         <TabsContent value="in-person">
           <div className="bg-[#FFFFF3] rounded-lg border border-gray-200 p-4 md:p-6">
             <InPersonSaleTab />
+          </div>
+        </TabsContent>
+
+        {/* Merch Tab */}
+        <TabsContent value="merch">
+          <div className="bg-[#FFFFF3] rounded-lg border border-gray-200 p-4 md:p-6">
+            <MerchTab />
           </div>
         </TabsContent>
 

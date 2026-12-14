@@ -67,6 +67,13 @@ builder.Services.AddSingleton<DepositService>();
 // public complete endpoint and the Stripe webhook so every path records the sale alike.
 builder.Services.AddSingleton<InPersonCheckoutService>();
 
+// Print-on-demand merch: Printful's API, and the service that takes a paid merch order
+// from Stripe to Printful. Shared by the merch checkout, the public complete endpoint,
+// the Stripe webhook and the admin.
+builder.Services.AddHttpClient<PrintfulClient>();
+builder.Services.AddSingleton<MerchOrderService>();
+builder.Services.AddHostedService<MerchFulfillmentSyncService>();
+
 // Reads the net payout (after Stripe fees) of a card sale into its finance transaction.
 builder.Services.AddSingleton<StripePayoutService>();
 

@@ -10,6 +10,8 @@ import { ShoppingCart, Trash2, ArrowLeft, Lock, X } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { api } from '@/lib/api';
 import { CartItem, getCart, removeFromCart } from '@/lib/cart';
+import { getMerchCart, type MerchCartItem } from '@/lib/merch';
+import MerchCartSection from '@/components/merch/MerchCartSection';
 import { logRemoveFromCart } from '@/lib/activity';
 import { trackRemoveFromCart } from '@/lib/analytics';
 import { cn } from '@/lib/utils';
@@ -61,13 +63,17 @@ function lockTitle(item: CartItem): string {
 export default function CartPage() {
   const [localCartItems, setLocalCartItems] = useState<CartItem[]>([]);
   const [pendingItems, setPendingItems] = useState<CartItem[]>([]);
+  const [merchItems, setMerchItems] = useState<MerchCartItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingPending, setLoadingPending] = useState(false);
   const { isAuthenticated } = useAuth();
 
   // Load local cart items
   useEffect(() => {
-    const sync = () => setLocalCartItems(getCart());
+    const sync = () => {
+      setLocalCartItems(getCart());
+      setMerchItems(getMerchCart());
+    };
     sync();
     setLoading(false);
     // The header prunes sold items after load; pick that up here too.
@@ -163,6 +169,21 @@ export default function CartPage() {
       <div className="flex justify-center items-center min-h-[400px]">
         <div className="animate-pulse text-foreground/50">Loading cart...</div>
       </div>
+    );
+  }
+
+  // Merch only: its own section is the whole page, and it brings its own checkout.
+  if (cartItems.length === 0 && merchItems.length > 0) {
+    return (
+      <>
+        <h1 className="mx-auto mb-6 max-w-4xl font-heading text-[30px] leading-[0.98] text-foreground md:font-sans md:text-3xl md:font-bold md:leading-normal">
+          Shopping cart
+        </h1>
+        <MerchCartSection items={merchItems} alongsideGuitars={false} />
+        <Link href="/merch" className="mx-auto mt-6 block max-w-4xl text-sm text-primary">
+          ← Keep browsing
+        </Link>
+      </>
     );
   }
 
@@ -502,6 +523,12 @@ export default function CartPage() {
           </div>
         </div>
       </div>
+
+      {merchItems.length > 0 && (
+        <div className="mt-10 border-t-2 border-foreground/15 pt-8">
+          <MerchCartSection items={merchItems} alongsideGuitars />
+        </div>
+      )}
     </>
   );
 }

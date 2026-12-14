@@ -603,7 +603,8 @@ public class EmailService
         string orderId,
         string trackingCarrier,
         string trackingNumber,
-        List<string> itemTitles)
+        List<string> itemTitles,
+        string? carrierTrackingUrl = null)
     {
         if (!_isEnabled || string.IsNullOrEmpty(recipientEmail))
         {
@@ -611,7 +612,11 @@ public class EmailService
             return;
         }
 
-        var trackingUrl = GetTrackingUrl(trackingCarrier, trackingNumber);
+        // A link the carrier's own system gave us beats one built from the number, and is
+        // the only one there is for carriers this site has no link pattern for.
+        var trackingUrl = IsHttpsUrl(carrierTrackingUrl)
+            ? carrierTrackingUrl
+            : GetTrackingUrl(trackingCarrier, trackingNumber);
         var subject = "Your Order Has Shipped!";
 
         var itemsList = string.Join("", itemTitles.Select(t => $"<li>{E(t)}</li>"));
@@ -901,6 +906,26 @@ public class EmailService
 <p><a href=""{E($"{_frontendUrl}/trade-in/{requestId}")}"" style=""{ButtonStyle}"">View your request</a></p>";
         await SendEmailAsync(toEmail, subject, body);
     }
+
+    /// <summary>
+    /// Tells the shop a paid merch order is stuck: Printful refused it, could not be
+    /// reached, or failed it later. The buyer has paid, so this needs a person.
+    /// </summary>
+    public async Task SendMerchFulfillmentProblemAsync(string orderId, string buyerName, string reason)
+    {
+        if (!_isEnabled || string.IsNullOrEmpty(_sellerEmail)) return;
+        var subject = $"Merch order #{orderId[^8..].ToUpper()} needs attention";
+        var body = $@"
+<h2>A merch order is stuck</h2>
+<p>Order <strong>#{E(orderId[^8..].ToUpper())}</strong> for <strong>{E(buyerName)}</strong> has been paid for, but Printful is not making it.</p>
+<p style=""{QuoteStyle}"">{E(reason)}</p>
+<p>Open the Merch tab to send it again once the cause is fixed, or refund the buyer.</p>
+<p><a href=""{E($"{_frontendUrl}/admin/other-tools?tab=merch")}"" style=""{ButtonStyle}"">Open merch orders</a></p>";
+        await SendEmailAsync(_sellerEmail, subject, body);
+    }
+
+    private static bool IsHttpsUrl(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps;
 
     public async Task SendTradeInSubmittedAdminAsync(string requestId, string brand, string model, string condition, int photoCount, string userEmail)
     {

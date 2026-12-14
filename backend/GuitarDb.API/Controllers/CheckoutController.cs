@@ -25,6 +25,7 @@ public class CheckoutController : ControllerBase
     private readonly DepositService _depositService;
     private readonly InPersonCheckoutService _inPersonCheckout;
     private readonly StripePayoutService _stripePayout;
+    private readonly MerchOrderService _merchOrders;
     private readonly IWebHostEnvironment _environment;
 
     public CheckoutController(
@@ -36,9 +37,11 @@ public class CheckoutController : ControllerBase
         DepositService depositService,
         InPersonCheckoutService inPersonCheckout,
         StripePayoutService stripePayout,
+        MerchOrderService merchOrders,
         IWebHostEnvironment environment)
     {
         _stripePayout = stripePayout;
+        _merchOrders = merchOrders;
         _environment = environment;
         _mongoDbService = mongoDbService;
         _configuration = configuration;
@@ -603,6 +606,16 @@ public class CheckoutController : ControllerBase
                 return inPersonOrder == null
                     ? BadRequest(new { error = "Could not record this sale." })
                     : Ok(new { success = true, message = "In-person sale recorded", orderId = inPersonOrder.Id });
+            }
+
+            // Merch is not a guitar: nothing to mark sold, and the order goes to Printful
+            // to be printed. Its own service records it.
+            if (MerchOrderService.IsMerchSession(session))
+            {
+                var merchOrder = await _merchOrders.SettleSessionAsync(session);
+                return merchOrder == null
+                    ? BadRequest(new { error = "Could not record this order. Please contact us." })
+                    : Ok(new { success = true, message = "Merch order recorded", orderId = merchOrder.Id });
             }
 
             // A deposit session also carries listing_ids, but it paid for the deposit
@@ -1531,6 +1544,13 @@ public class CheckoutController : ControllerBase
             if (InPersonCheckoutService.IsInPersonSession(expandedSession))
             {
                 await _inPersonCheckout.SettleSessionAsync(expandedSession);
+                return Ok();
+            }
+
+            // Merch settles through its own service too, for the same reason.
+            if (MerchOrderService.IsMerchSession(expandedSession))
+            {
+                await _merchOrders.SettleSessionAsync(expandedSession);
                 return Ok();
             }
 

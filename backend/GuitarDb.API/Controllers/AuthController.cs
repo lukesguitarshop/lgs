@@ -469,7 +469,8 @@ public class AuthController : ControllerBase
                     Price = i.Price,
                     Currency = i.Currency,
                     Quantity = i.Quantity,
-                    Image = listing?.Images.FirstOrDefault(img => !string.IsNullOrWhiteSpace(img)),
+                    // A merch line carries its own picture; it has no listing to borrow one from.
+                    Image = listing?.Images.FirstOrDefault(img => !string.IsNullOrWhiteSpace(img)) ?? i.ImageUrl,
                     // The listing page still serves sold guitars, so a link is fine as long as
                     // the record survives; only a deleted one would land on a 404.
                     ListingAvailable = listing != null
@@ -488,7 +489,8 @@ public class AuthController : ControllerBase
             ItemsSubtotal = subtotal,
             // PayPal orders bake a 3.5% fee into the stored total; showing the gap keeps
             // the summary adding up instead of leaving an unexplained jump.
-            ProcessingFee = Math.Max(0m, order.TotalAmount - subtotal),
+            ProcessingFee = Math.Max(0m, order.TotalAmount - subtotal - order.ShippingAmount),
+            ShippingAmount = order.ShippingAmount,
             DiscountCode = order.DiscountCode,
             DiscountAmount = order.DiscountAmount,
             StoreCreditApplied = order.StoreCreditApplied,
@@ -817,6 +819,8 @@ public class OrderDetailDto
     public decimal ItemsSubtotal { get; set; }
     /// <summary>The PayPal surcharge folded into the total, zero on card orders.</summary>
     public decimal ProcessingFee { get; set; }
+    /// <summary>Shipping the buyer paid. Only merch charges any; guitars ship free.</summary>
+    public decimal ShippingAmount { get; set; }
     /// <summary>The discount code used, and what it took off. Null and zero when none.</summary>
     public string? DiscountCode { get; set; }
     public decimal DiscountAmount { get; set; }

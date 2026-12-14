@@ -7,6 +7,7 @@ import Image from 'next/image';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { ShoppingCart, Menu, X, Shield, Search, ArrowRight, Store } from 'lucide-react';
 import { getCartCount, pruneUnavailableCartItems } from '@/lib/cart';
+import { getMerchCartCount } from '@/lib/merch';
 import { ProfileButton, MobileProfileButton } from '@/components/auth/ProfileButton';
 import { useAuth } from '@/contexts/AuthContext';
 import { api } from '@/lib/api';
@@ -44,6 +45,39 @@ const infoLinks = [
 ];
 
 
+/**
+ * Whether there is any merch on sale, so the Merch link only appears once there is
+ * something behind it. Asked once per browser tab and remembered: the answer changes
+ * about as often as the shop adds a shirt.
+ */
+const MERCH_FLAG_KEY = 'has_merch';
+function useHasMerch(): boolean {
+  const [hasMerch, setHasMerch] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    const remembered = sessionStorage.getItem(MERCH_FLAG_KEY);
+    const apply = (value: boolean) => {
+      if (!cancelled) setHasMerch(value);
+    };
+    if (remembered !== null) {
+      apply(remembered === '1');
+      return;
+    }
+    api
+      .get<unknown[]>('/merch')
+      .then(rows => {
+        const any = Array.isArray(rows) && rows.length > 0;
+        sessionStorage.setItem(MERCH_FLAG_KEY, any ? '1' : '0');
+        apply(any);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return hasMerch;
+}
+
 const focusRing = 'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring';
 const rowFocusRing = `${focusRing} focus-visible:ring-inset`;
 
@@ -77,6 +111,14 @@ interface MenuCounts {
 
 export default function Header() {
   const router = useRouter();
+  const hasMerch = useHasMerch();
+  // Merch sits right after the guitars in both menus, and only when there is some.
+  const desktopLinks = hasMerch
+    ? [...navLinks.slice(0, 2), { href: '/merch', label: 'Merch', primary: false }, ...navLinks.slice(2)]
+    : navLinks;
+  const sheetShopLinks = hasMerch
+    ? [...shopLinks.slice(0, 2), { href: '/merch', label: 'Merch', count: null }, ...shopLinks.slice(2)]
+    : shopLinks;
   const [menuQuery, setMenuQuery] = useState('');
   const [menuCounts, setMenuCounts] = useState<MenuCounts>({
     listings: null,
@@ -93,7 +135,7 @@ export default function Header() {
   // localStorage is read after mount only — reading it during render would make the
   // server and client markup disagree — and the same sync answers later cart updates.
   useEffect(() => {
-    const sync = () => setCartCount(getCartCount());
+    const sync = () => setCartCount(getCartCount() + getMerchCartCount());
     sync();
     window.addEventListener('cartUpdated', sync);
     // Sold or removed guitars leave the cart on their own; fires cartUpdated if any did.
@@ -306,7 +348,7 @@ export default function Header() {
 
           {/* Desktop navigation */}
           <nav className="hidden items-center gap-[27px] md:flex">
-            {navLinks.map(link => (
+            {desktopLinks.map(link => (
               <Link
                 key={link.href}
                 href={link.href}
@@ -426,7 +468,7 @@ export default function Header() {
 
               <div className="px-[18px] pt-[22px]">
                 <div className="label-mono pb-2.5 text-primary">Shop</div>
-                {shopLinks.map(link => {
+                {sheetShopLinks.map(link => {
                   // A bare "0" beside a nav row reads as a failure, not as "none yet".
                   const count = (link.count && menuCounts[link.count]) || null;
                   const live = link.count === 'favourites' && !!count;

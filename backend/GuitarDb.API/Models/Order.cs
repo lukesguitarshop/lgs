@@ -184,12 +184,95 @@ public class Order
     [BsonRepresentation(BsonType.ObjectId)]
     [BsonIgnoreIfNull]
     public string? CreatedByAdminId { get; set; }
+
+    /// <summary>
+    /// Shipping the buyer paid, already included in TotalAmount. Only merch orders charge
+    /// any; guitars ship free.
+    /// </summary>
+    [BsonElement("shipping_amount")]
+    [BsonIgnoreIfDefault]
+    public decimal ShippingAmount { get; set; } = 0m;
+
+    /// <summary>Where a merch order stands with Printful. Null on every other order.</summary>
+    [BsonElement("printful")]
+    [BsonIgnoreIfNull]
+    public PrintfulFulfillment? Printful { get; set; }
+}
+
+/// <summary>The Printful side of a merch order: whether it was handed over, and how it is going.</summary>
+[BsonIgnoreExtraElements]
+public class PrintfulFulfillment
+{
+    /// <summary>One of <see cref="PrintfulStatus"/>, or Printful's own status once it has the order.</summary>
+    [BsonElement("status")]
+    public string Status { get; set; } = PrintfulStatus.NotSubmitted;
+
+    /// <summary>Printful's id for the order, once it has accepted it.</summary>
+    [BsonElement("order_id")]
+    [BsonIgnoreIfNull]
+    public long? OrderId { get; set; }
+
+    /// <summary>The Printful shipping method the buyer was quoted ("STANDARD").</summary>
+    [BsonElement("shipping_method")]
+    public string ShippingMethod { get; set; } = "STANDARD";
+
+    /// <summary>What Printful charges the shop for this order: printing, shipping and tax.</summary>
+    [BsonElement("cost")]
+    [BsonIgnoreIfNull]
+    public decimal? Cost { get; set; }
+
+    /// <summary>Why the hand-over failed, in Printful's words, when it did.</summary>
+    [BsonElement("error")]
+    [BsonIgnoreIfNull]
+    public string? Error { get; set; }
+
+    [BsonElement("tracking_url")]
+    [BsonIgnoreIfNull]
+    public string? TrackingUrl { get; set; }
+
+    [BsonElement("submitted_at")]
+    [BsonDateTimeOptions(Kind = DateTimeKind.Utc)]
+    [BsonIgnoreIfNull]
+    public DateTime? SubmittedAt { get; set; }
+
+    [BsonElement("updated_at")]
+    [BsonDateTimeOptions(Kind = DateTimeKind.Utc)]
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public static class PrintfulStatus
+{
+    /// <summary>Paid for on the site, not yet sent to Printful.</summary>
+    public const string NotSubmitted = "not_submitted";
+    /// <summary>A hand-over is in flight; stops two of them running at once.</summary>
+    public const string Submitting = "submitting";
+    /// <summary>Printful refused the order or could not be reached. Needs a retry from the admin.</summary>
+    public const string SubmitFailed = "submit_failed";
+
+    // Printful's own statuses, stored as it reports them.
+    public const string Draft = "draft";
+    public const string Pending = "pending";
+    public const string InProcess = "inprocess";
+    public const string OnHold = "onhold";
+    public const string Partial = "partial";
+    public const string Fulfilled = "fulfilled";
+    public const string Failed = "failed";
+    public const string Canceled = "canceled";
+
+    /// <summary>Printful has the order and is still working on it, so it is worth asking again.</summary>
+    public static bool IsOpen(string? status) =>
+        status is Draft or Pending or InProcess or OnHold or Partial;
+
+    /// <summary>The order never reached Printful and can be sent (again).</summary>
+    public static bool CanSubmit(string? status) => status is NotSubmitted or SubmitFailed;
 }
 
 public static class OrderType
 {
     public const string Sale = "sale";
     public const string Deposit = "deposit";
+    /// <summary>Print-on-demand merch, made and shipped by Printful.</summary>
+    public const string Merch = "merch";
 }
 
 public static class OrderSource
@@ -222,6 +305,15 @@ public class OrderItem
 
     [BsonElement("quantity")]
     public int Quantity { get; set; } = 1;
+
+    /// <summary>Merch lines only: the Printful variant to print. ListingId holds the merch product id.</summary>
+    [BsonElement("printful_sync_variant_id")]
+    [BsonIgnoreIfNull]
+    public long? PrintfulSyncVariantId { get; set; }
+
+    [BsonElement("image_url")]
+    [BsonIgnoreIfNull]
+    public string? ImageUrl { get; set; }
 }
 
 public class OrderShippingAddress

@@ -60,6 +60,8 @@ interface OrderDetail {
   shippingAddress: OrderShippingAddress | null;
   itemsSubtotal: number;
   processingFee: number;
+  /** Shipping the buyer paid. Only merch charges any. */
+  shippingAmount?: number;
   discountCode: string | null;
   discountAmount: number;
   storeCreditApplied: number;
@@ -437,6 +439,12 @@ export default function CustomerOrderDetailPage({
                   <dt className="text-foreground/60">Subtotal</dt>
                   <dd>{formatOrderCurrency(order.itemsSubtotal, order.currency)}</dd>
                 </div>
+                {(order.shippingAmount ?? 0) > 0 && (
+                  <div className="flex justify-between">
+                    <dt className="text-foreground/60">Shipping</dt>
+                    <dd>{formatOrderCurrency(order.shippingAmount ?? 0, order.currency)}</dd>
+                  </div>
+                )}
                 {order.processingFee > 0 && (
                   <div className="flex justify-between">
                     <dt className="text-foreground/60">PayPal fee</dt>

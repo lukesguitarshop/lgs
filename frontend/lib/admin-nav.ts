@@ -13,6 +13,7 @@ import {
   Package,
   Receipt,
   ReceiptText,
+  Shirt,
   Star,
   Tag,
   Target,
@@ -105,6 +106,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     label: 'Tools',
     items: [
       tool('in-person', 'In-Person Sale', CreditCard, { also: ['/admin/in-person'] }),
+      tool('merch', 'Merch', Shirt),
       tool('snippets', 'Snippets', Clipboard),
       tool('reservations', 'Reservations', Bookmark, { also: ['/admin/reservations'] }),
       tool('review-scraper', 'Review Scraper', Star),
