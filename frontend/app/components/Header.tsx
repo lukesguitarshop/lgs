@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { ShoppingCart, Menu, X, Shield, Search, ArrowRight, Store } from 'lucide-react';
-import { getCartCount } from '@/lib/cart';
+import { getCartCount, pruneUnavailableCartItems } from '@/lib/cart';
 import { ProfileButton, MobileProfileButton } from '@/components/auth/ProfileButton';
 import { useAuth } from '@/contexts/AuthContext';
 import { api } from '@/lib/api';
@@ -96,6 +96,8 @@ export default function Header() {
     const sync = () => setCartCount(getCartCount());
     sync();
     window.addEventListener('cartUpdated', sync);
+    // Sold or removed guitars leave the cart on their own; fires cartUpdated if any did.
+    void pruneUnavailableCartItems();
     return () => window.removeEventListener('cartUpdated', sync);
   }, []);
 
