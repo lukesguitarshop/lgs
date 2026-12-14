@@ -47,27 +47,28 @@ const infoLinks = [
 
 /**
  * Whether there is any merch on sale, so the Merch link only appears once there is
- * something behind it. Asked once per browser tab and remembered: the answer changes
- * about as often as the shop adds a shirt.
+ * something behind it. Once there is, that is remembered for the browser tab.
  */
 const MERCH_FLAG_KEY = 'has_merch';
 function useHasMerch(): boolean {
   const [hasMerch, setHasMerch] = useState(false);
   useEffect(() => {
     let cancelled = false;
-    const remembered = sessionStorage.getItem(MERCH_FLAG_KEY);
     const apply = (value: boolean) => {
       if (!cancelled) setHasMerch(value);
     };
-    if (remembered !== null) {
-      apply(remembered === '1');
+    // Only "yes" is remembered. A remembered "no" kept the link hidden in a tab that
+    // was open when the first product went on sale, until the tab was closed.
+    if (sessionStorage.getItem(MERCH_FLAG_KEY) === '1') {
+      apply(true);
       return;
     }
     api
       .get<unknown[]>('/merch')
       .then(rows => {
         const any = Array.isArray(rows) && rows.length > 0;
-        sessionStorage.setItem(MERCH_FLAG_KEY, any ? '1' : '0');
+        if (any) sessionStorage.setItem(MERCH_FLAG_KEY, '1');
+        else sessionStorage.removeItem(MERCH_FLAG_KEY);
         apply(any);
       })
       .catch(() => {});
