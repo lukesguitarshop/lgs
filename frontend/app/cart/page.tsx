@@ -67,9 +67,12 @@ export default function CartPage() {
 
   // Load local cart items
   useEffect(() => {
-    const items = getCart();
-    setLocalCartItems(items);
+    const sync = () => setLocalCartItems(getCart());
+    sync();
     setLoading(false);
+    // The header prunes sold items after load; pick that up here too.
+    window.addEventListener('cartUpdated', sync);
+    return () => window.removeEventListener('cartUpdated', sync);
   }, []);
 
   // Fetch pending cart items from API if authenticated

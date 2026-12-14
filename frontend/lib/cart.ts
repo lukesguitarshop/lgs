@@ -1,5 +1,7 @@
 // Cart utility functions for localStorage-based cart management
 
+import { api, ApiError } from '@/lib/api';
+
 export interface CartItem {
   id: string;
   title: string;
@@ -86,6 +88,40 @@ export function clearCart(): void {
   localStorage.removeItem(CART_KEY);
 
   // Dispatch event so components can react to cart updates
+  window.dispatchEvent(new Event('cartUpdated'));
+}
+
+/**
+ * Drop cart items whose listing is no longer for sale (sold or taken down).
+ *
+ * The cart lives in this browser, and only the success page on the device that paid
+ * clears it. A guitar bought on another device, in person, or by someone else would
+ * otherwise sit in the cart until the customer removed it by hand.
+ *
+ * Only a definite answer removes an item: a listing that is gone (404) or disabled.
+ * A network failure leaves the cart alone.
+ */
+export async function pruneUnavailableCartItems(): Promise<void> {
+  const cart = getCart();
+  if (cart.length === 0) return;
+
+  const checks = await Promise.all(
+    cart.map(async (item) => {
+      try {
+        const listing = await api.get<{ disabled?: boolean }>(`/listings/${item.id}`);
+        return listing?.disabled === true;
+      } catch (error) {
+        return error instanceof ApiError && error.status === 404;
+      }
+    })
+  );
+
+  const goneIds = new Set(cart.filter((_, i) => checks[i]).map((item) => item.id));
+  if (goneIds.size === 0) return;
+
+  // Re-read: the cart may have changed while the checks were in flight.
+  const remaining = getCart().filter((item) => !goneIds.has(item.id));
+  localStorage.setItem(CART_KEY, JSON.stringify(remaining));
   window.dispatchEvent(new Event('cartUpdated'));
 }
 
