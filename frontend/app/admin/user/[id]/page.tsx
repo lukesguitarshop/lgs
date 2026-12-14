@@ -894,22 +894,24 @@ export default function AdminUserDetailPage() {
             {activity.map((entry) => (
               <li
                 key={entry.id}
-                className="flex items-center gap-3 py-2 border-b border-gray-100 last:border-0"
+                className="flex items-start sm:items-center gap-3 py-2 border-b border-gray-100 last:border-0"
               >
-                <span className="shrink-0"><ActivityIcon type={entry.type} /></span>
-                {entry.listingId ? (
-                  <Link
-                    href={`/listing/${entry.listingId}`}
-                    className="flex-1 text-sm text-[#020E1C] hover:text-[#6E0114] hover:underline"
-                  >
-                    {entry.description}
-                  </Link>
-                ) : (
-                  <span className="flex-1 text-sm text-[#020E1C]">{entry.description}</span>
-                )}
-                <span className="shrink-0 text-xs text-gray-500 whitespace-nowrap">
-                  {formatDate(entry.createdAt)}
-                </span>
+                <span className="shrink-0 mt-0.5 sm:mt-0"><ActivityIcon type={entry.type} /></span>
+                <div className="flex-1 min-w-0 flex flex-col sm:flex-row sm:items-center sm:gap-3">
+                  {entry.listingId ? (
+                    <Link
+                      href={`/listing/${entry.listingId}`}
+                      className="sm:flex-1 text-sm text-[#020E1C] hover:text-[#6E0114] hover:underline"
+                    >
+                      {entry.description}
+                    </Link>
+                  ) : (
+                    <span className="sm:flex-1 text-sm text-[#020E1C]">{entry.description}</span>
+                  )}
+                  <span className="shrink-0 text-xs text-gray-500 whitespace-nowrap">
+                    {formatDate(entry.createdAt)}
+                  </span>
+                </div>
               </li>
             ))}
           </ul>
