@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { fetchMerchProducts, merchPriceRange } from '@/lib/merch';
+import { fetchMerchProducts, formatMerchPrice, merchPriceRange } from '@/lib/merch';
 
 export const metadata = {
   title: 'Merch',
@@ -61,7 +61,13 @@ export default async function MerchPage() {
                 <h2 className="mt-3 text-[15px] font-semibold leading-[1.3] text-pretty text-foreground group-hover:text-primary">
                   {product.name}
                 </h2>
-                <p className="mt-1.5 font-heading text-[22px] leading-none text-foreground">
+                <p className="mt-1.5 flex items-baseline gap-2 font-heading text-[22px] leading-none text-foreground">
+                  {product.compareAtPrice != null && (
+                    <s className="font-sans text-[15px] font-normal text-foreground/50">
+                      <span className="sr-only">Regular price </span>
+                      {formatMerchPrice(product.compareAtPrice, product.currency)}
+                    </s>
+                  )}
                   {merchPriceRange(product)}
                 </p>
               </Link>

@@ -67,6 +67,24 @@ public class MerchRulesTests
         Assert.Equal(expected, MerchRules.ShipsFree(country, freeCountries));
     }
 
+    // ---- Regular ("was") price ----
+
+    [Theory]
+    [InlineData(30, 20, 20, 30)]      // a real saving is shown
+    [InlineData(20, 20, 20, null)]    // same as the price: nothing to show
+    [InlineData(22, 20, 24, null)]    // below the dearest size: not a saving on that size
+    [InlineData(null, 20, 20, null)]
+    public void Regular_price_is_shown_only_above_every_current_price(int? was, int low, int high, int? expected)
+    {
+        var product = new MerchProduct
+        {
+            CompareAtPrice = was,
+            Variants = { new MerchVariant { RetailPrice = low }, new MerchVariant { RetailPrice = high } }
+        };
+
+        Assert.Equal((decimal?)expected, MerchRules.CompareAtPrice(product));
+    }
+
     // ---- Quantities and money ----
 
     [Theory]

@@ -106,6 +106,16 @@ public static class MerchRules
             .Any(c => c == "*" || c.Equals(country, StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>
+    /// The "was" price to show struck through, or null when there is none worth showing:
+    /// it has to be above every size's current price, or it is not a saving.
+    /// </summary>
+    public static decimal? CompareAtPrice(MerchProduct product)
+    {
+        if (product.CompareAtPrice is not { } was || product.Variants.Count == 0) return null;
+        return was > product.Variants.Max(v => v.RetailPrice) ? was : null;
+    }
+
     public static int ClampQuantity(int quantity) => Math.Clamp(quantity, 1, MaxQuantityPerLine);
 
     public static long ToCents(decimal amount) =>

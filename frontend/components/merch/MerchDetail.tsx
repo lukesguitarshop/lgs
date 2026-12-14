@@ -79,7 +79,13 @@ export default function MerchDetail({ product }: { product: MerchProduct }) {
           <h1 className="mt-2 font-heading text-[clamp(32px,5vw,52px)] leading-[0.98] text-foreground">
             {product.name}
           </h1>
-          <p className="mt-3 font-heading text-[30px] leading-none text-foreground">
+          <p className="mt-3 flex items-baseline gap-3 font-heading text-[30px] leading-none text-foreground">
+            {product.compareAtPrice != null && product.compareAtPrice > price && (
+              <s className="font-sans text-[20px] font-normal text-foreground/50">
+                <span className="sr-only">Regular price </span>
+                {formatMerchPrice(product.compareAtPrice, product.currency)}
+              </s>
+            )}
             {formatMerchPrice(price, product.currency)}
           </p>
 

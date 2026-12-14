@@ -26,6 +26,9 @@ export interface CartItem {
 
 const CART_KEY = 'cart';
 
+/** Fired when a guitar newly goes into the cart. The merch offer listens for it. */
+export const GUITAR_ADDED_EVENT = 'guitarAddedToCart';
+
 /**
  * Get cart items from localStorage
  */
@@ -56,6 +59,7 @@ export function addToCart(item: CartItem): void {
 
     // Dispatch event so components can react to cart updates
     window.dispatchEvent(new Event('cartUpdated'));
+    window.dispatchEvent(new Event(GUITAR_ADDED_EVENT));
   }
 }
 

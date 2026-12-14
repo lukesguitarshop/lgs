@@ -2228,7 +2228,8 @@ public class MongoDbService
     }
 
     /// <summary>The admin's edits to a product. A null argument leaves that field alone.</summary>
-    public async Task<bool> UpdateMerchProductAsync(string id, bool? active, string? description)
+    public async Task<bool> UpdateMerchProductAsync(
+        string id, bool? active, string? description, decimal? compareAtPrice = null)
     {
         if (!ObjectId.TryParse(id, out _)) return false;
 
@@ -2238,6 +2239,13 @@ public class MongoDbService
         {
             var trimmed = description.Trim();
             updates.Add(Builders<MerchProduct>.Update.Set(p => p.Description, trimmed.Length == 0 ? null : trimmed));
+        }
+        if (compareAtPrice.HasValue)
+        {
+            // Zero means "no regular price": the field is removed rather than stored as 0.
+            updates.Add(compareAtPrice.Value > 0
+                ? Builders<MerchProduct>.Update.Set(p => p.CompareAtPrice, compareAtPrice.Value)
+                : Builders<MerchProduct>.Update.Unset(p => p.CompareAtPrice));
         }
         if (updates.Count == 0) return true;
 

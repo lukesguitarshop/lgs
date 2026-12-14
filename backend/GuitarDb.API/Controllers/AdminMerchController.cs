@@ -61,6 +61,7 @@ public class AdminMerchController : ControllerBase
                 sizes = p.Variants.Select(v => v.Size).Where(s => s.Length > 0).Distinct().ToList(),
                 priceFrom = p.Variants.Count == 0 ? 0m : p.Variants.Min(v => v.RetailPrice),
                 priceTo = p.Variants.Count == 0 ? 0m : p.Variants.Max(v => v.RetailPrice),
+                compareAtPrice = p.CompareAtPrice,
                 currency = p.Variants.FirstOrDefault()?.Currency ?? "USD",
                 syncedAt = p.SyncedAt
             }),
@@ -111,7 +112,7 @@ public class AdminMerchController : ControllerBase
         }
     }
 
-    /// <summary>Puts a product on sale or takes it off, and edits its description.</summary>
+    /// <summary>Puts a product on sale or takes it off, and edits its description and regular price.</summary>
     [HttpPatch("products/{id}")]
     public async Task<IActionResult> UpdateProduct(string id, [FromBody] UpdateMerchProductRequest request)
     {
@@ -128,7 +129,18 @@ public class AdminMerchController : ControllerBase
             return BadRequest(new { error = "Keep the description under 2,000 characters." });
         }
 
-        await _mongoDbService.UpdateMerchProductAsync(id, request.Active, request.Description);
+        if (request.CompareAtPrice is < 0 or > 10000)
+        {
+            return BadRequest(new { error = "That regular price doesn't look right." });
+        }
+
+        if (request.CompareAtPrice > 0 && product.Variants.Count > 0
+            && request.CompareAtPrice <= product.Variants.Max(v => v.RetailPrice))
+        {
+            return BadRequest(new { error = "The regular price has to be higher than the price it sells for now." });
+        }
+
+        await _mongoDbService.UpdateMerchProductAsync(id, request.Active, request.Description, request.CompareAtPrice);
         return Ok(new { success = true });
     }
 
@@ -204,5 +216,7 @@ public class AdminMerchController : ControllerBase
     {
         public bool? Active { get; set; }
         public string? Description { get; set; }
+        /// <summary>The usual price to show struck through. 0 removes it.</summary>
+        public decimal? CompareAtPrice { get; set; }
     }
 }
