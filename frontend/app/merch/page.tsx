@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { fetchMerchProducts, merchPriceRange } from '@/lib/merch';
+import { fetchMerchProducts, formatMerchPrice, merchPriceRange } from '@/lib/merch';
 
 export const metadata = {
   title: 'Merch',
@@ -26,7 +26,7 @@ export default async function MerchPage() {
       </h1>
       <p className="mt-4 max-w-[58ch] text-base leading-[1.55] text-foreground/70">
         Shirts and sweatshirts from the shop. Each one is printed when you order it and ships
-        straight from the printer, separately from any guitar.
+        straight from the printer, separately from any guitar. Free shipping on US orders.
       </p>
 
       {products.length === 0 ? (
@@ -61,7 +61,13 @@ export default async function MerchPage() {
                 <h2 className="mt-3 text-[15px] font-semibold leading-[1.3] text-pretty text-foreground group-hover:text-primary">
                   {product.name}
                 </h2>
-                <p className="mt-1.5 font-heading text-[22px] leading-none text-foreground">
+                <p className="mt-1.5 flex items-baseline gap-2 font-heading text-[22px] leading-none text-foreground">
+                  {product.compareAtPrice != null && (
+                    <s className="font-sans text-[15px] font-normal text-foreground/50">
+                      <span className="sr-only">Regular price </span>
+                      {formatMerchPrice(product.compareAtPrice, product.currency)}
+                    </s>
+                  )}
                   {merchPriceRange(product)}
                 </p>
               </Link>

@@ -10,7 +10,9 @@ import {
   mergeIntoCart,
   sizesFor,
   variantLabel,
+  upsellProducts,
   type MerchCartItem,
+  type MerchProduct,
   type MerchVariant,
 } from './merch';
 
@@ -107,5 +109,30 @@ describe('merch product helpers', () => {
     expect(deliveryEstimate(5, 5)).toBe('5 business days');
     expect(deliveryEstimate(null, 6)).toBe('6 business days');
     expect(deliveryEstimate(null, null)).toBeNull();
+  });
+});
+
+describe('upsellProducts', () => {
+  const product = (id: string, compareAtPrice?: number, variants = 1): MerchProduct => ({
+    id,
+    name: id,
+    description: null,
+    image: null,
+    priceFrom: 20,
+    priceTo: 20,
+    compareAtPrice,
+    currency: 'USD',
+    variants: Array.from({ length: variants }, (_, i) => ({
+      id: i + 1, size: 'M', color: 'White', price: 20, currency: 'USD', image: null,
+    })),
+  });
+
+  it('offers three at most, marked-down ones first', () => {
+    const picks = upsellProducts([product('a'), product('b', 30), product('c'), product('d', 28)]);
+    expect(picks.map((p) => p.id)).toEqual(['b', 'd', 'a']);
+  });
+
+  it('leaves out anything with nothing to buy', () => {
+    expect(upsellProducts([product('a', 30, 0)])).toEqual([]);
   });
 });

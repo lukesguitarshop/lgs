@@ -22,6 +22,8 @@ export interface MerchProduct {
   image: string | null;
   priceFrom: number;
   priceTo: number;
+  /** The usual price, only present when it is higher than what the item sells for now. */
+  compareAtPrice?: number | null;
   currency: string;
   variants: MerchVariant[];
 }
@@ -153,6 +155,17 @@ export function merchPriceRange(product: Pick<MerchProduct, 'priceFrom' | 'price
   return product.priceTo > product.priceFrom
     ? `${from} – ${formatMerchPrice(product.priceTo, product.currency)}`
     : from;
+}
+
+/** How many items the "add some merch?" offer shows after a guitar goes in the cart. */
+export const UPSELL_LIMIT = 3;
+
+/** The items to offer: ones with a marked-down price first, then the rest, three at most. */
+export function upsellProducts(products: MerchProduct[]): MerchProduct[] {
+  const buyable = products.filter((product) => product.variants.length > 0);
+  const onSale = buyable.filter((product) => product.compareAtPrice != null);
+  const rest = buyable.filter((product) => product.compareAtPrice == null);
+  return [...onSale, ...rest].slice(0, UPSELL_LIMIT);
 }
 
 /** Cents only when there are some: "$29", "$28.50". */

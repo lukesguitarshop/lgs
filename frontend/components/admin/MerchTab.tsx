@@ -20,6 +20,7 @@ interface AdminMerchProduct {
   sizes: string[];
   priceFrom: number;
   priceTo: number;
+  compareAtPrice: number | null;
   currency: string;
   syncedAt: string;
 }
@@ -112,6 +113,7 @@ export default function MerchTab() {
   const [syncing, setSyncing] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [descriptions, setDescriptions] = useState<Record<string, string>>({});
+  const [regularPrices, setRegularPrices] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     try {
@@ -267,6 +269,9 @@ export default function MerchTab() {
             {data.products.map((product) => {
               const draft = descriptions[product.id] ?? product.description ?? '';
               const dirty = draft !== (product.description ?? '');
+              const savedRegular = product.compareAtPrice ? String(product.compareAtPrice) : '';
+              const regularDraft = regularPrices[product.id] ?? savedRegular;
+              const regularDirty = regularDraft.trim() !== savedRegular;
               return (
                 <li key={product.id} className="grid gap-3 p-4 md:grid-cols-[72px_1fr_auto] md:items-start">
                   <div className="photo-panel relative h-[72px] w-[72px] overflow-hidden border border-foreground/15">
@@ -326,6 +331,42 @@ export default function MerchTab() {
                         Save description
                       </Button>
                     )}
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      <label htmlFor={`regular-${product.id}`} className="text-sm text-foreground/65">
+                        Regular price (shown crossed out)
+                      </label>
+                      <span className="text-sm text-foreground/65">$</span>
+                      <input
+                        id={`regular-${product.id}`}
+                        type="number"
+                        inputMode="decimal"
+                        min={0}
+                        step="0.01"
+                        value={regularDraft}
+                        onChange={(e) => setRegularPrices((prev) => ({ ...prev, [product.id]: e.target.value }))}
+                        placeholder="none"
+                        className="h-9 w-24 border border-foreground/25 bg-background px-2 text-sm text-foreground focus-visible:border-primary focus-visible:outline-none"
+                      />
+                      {regularDirty && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busy === `regular-${product.id}`}
+                          onClick={() =>
+                            act(
+                              `regular-${product.id}`,
+                              () =>
+                                api.authPatch(`/admin/merch/products/${product.id}`, {
+                                  compareAtPrice: Number(regularDraft) || 0,
+                                }),
+                              Number(regularDraft) > 0 ? 'Regular price saved.' : 'Regular price removed.'
+                            )
+                          }
+                        >
+                          Save
+                        </Button>
+                      )}
+                    </div>
                   </div>
                   <div className="flex items-center gap-3 md:flex-col md:items-end">
                     <span

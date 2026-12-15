@@ -215,6 +215,8 @@ public class MerchProductDto
     public string? Image { get; set; }
     public decimal PriceFrom { get; set; }
     public decimal PriceTo { get; set; }
+    /// <summary>The usual price, when the shop has set one above the current price.</summary>
+    public decimal? CompareAtPrice { get; set; }
     public string Currency { get; set; } = "USD";
     public List<MerchVariantDto> Variants { get; set; } = new();
 
@@ -226,6 +228,7 @@ public class MerchProductDto
         Image = p.ThumbnailUrl ?? p.Variants.FirstOrDefault()?.ImageUrl,
         PriceFrom = p.Variants.Count == 0 ? 0m : p.Variants.Min(v => v.RetailPrice),
         PriceTo = p.Variants.Count == 0 ? 0m : p.Variants.Max(v => v.RetailPrice),
+        CompareAtPrice = MerchRules.CompareAtPrice(p),
         Currency = p.Variants.FirstOrDefault()?.Currency ?? "USD",
         Variants = p.Variants.Select(v => new MerchVariantDto
         {

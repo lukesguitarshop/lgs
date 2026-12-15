@@ -35,6 +35,15 @@ public class MerchProduct
     /// Whether shoppers can see and buy it. New products arrive hidden so nothing goes
     /// on sale before the shop has looked at it; a sync never changes this.
     /// </summary>
+    /// <summary>
+    /// The price this item usually sells for, set by the shop, shown struck through beside
+    /// the current price when it is higher. Not from Printful, so a sync leaves it alone.
+    /// </summary>
+    [BsonElement("compare_at_price")]
+    [BsonIgnoreIfNull]
+    [BsonRepresentation(BsonType.Decimal128)]
+    public decimal? CompareAtPrice { get; set; }
+
     [BsonElement("active")]
     public bool Active { get; set; }
 

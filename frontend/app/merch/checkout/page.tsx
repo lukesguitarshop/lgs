@@ -31,9 +31,9 @@ function formatExact(amount: number, currency: string = 'USD'): string {
 const row = 'flex items-baseline justify-between gap-3 text-[15px] leading-[1.4]';
 
 /**
- * Checkout for merch only. Guitars have their own checkout (free shipping, store credit,
- * PayPal); merch charges the printer's shipping rate to the buyer's address, so the
- * total is not known until the address is, and is always priced by the server.
+ * Checkout for merch only. Guitars have their own checkout (store credit, PayPal).
+ * Merch ships free to US addresses and at the printer's rate elsewhere, so the total is
+ * not known until the address is, and is always priced by the server.
  */
 export default function MerchCheckoutPage() {
   const { user, isAuthenticated, isLoading: authLoading, setShowLoginModal, setShowRegisterModal } = useAuth();
@@ -240,7 +240,7 @@ export default function MerchCheckoutPage() {
             ) : (
               <>
                 <StateBlock variant="warning">
-                  Add a shipping address. Shipping is worked out from it.
+                  Add a shipping address to continue.
                 </StateBlock>
                 <button
                   type="button"
@@ -297,7 +297,11 @@ export default function MerchCheckoutPage() {
                 {quoting ? (
                   <Loader2 className="inline h-4 w-4 animate-spin text-foreground/50" aria-label="Working out shipping" />
                 ) : quote ? (
-                  formatExact(quote.shipping, currency)
+                  quote.shipping > 0 ? (
+                    formatExact(quote.shipping, currency)
+                  ) : (
+                    <span className="label-mono text-primary">Free</span>
+                  )
                 ) : (
                   <span className="text-foreground/50">{hasAddress ? '—' : 'Add an address'}</span>
                 )}

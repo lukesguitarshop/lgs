@@ -13,6 +13,7 @@ import { ADMIN_HINT_SCRIPT } from "@/lib/adminHint";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { LoginModal } from "@/components/auth/LoginModal";
 import { RegisterModal } from "@/components/auth/RegisterModal";
+import MerchUpsellDialog from "@/components/merch/MerchUpsellDialog";
 import { ToastProvider } from "@/components/ui/toast";
 import GoogleAnalytics from "@/components/GoogleAnalytics";
 import VisitSourceTracker from "@/components/VisitSourceTracker";
@@ -224,6 +225,7 @@ export default function RootLayout({
             </SiteChrome>
             <LoginModal />
             <RegisterModal />
+            <MerchUpsellDialog />
           </AuthProvider>
         </ToastProvider>
       </body>
