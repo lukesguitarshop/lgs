@@ -9,6 +9,7 @@ import {
   modelPath,
   summarizeModels,
 } from '@/lib/models';
+import { hasPriceGuide, priceGuidePath } from '@/lib/price-guide';
 import { SITE_NAME, brandFromSlug, brandPath } from '@/lib/seo';
 
 /**
@@ -94,6 +95,7 @@ export default async function ModelPage({ params }: PageProps) {
       ]}
       inStock={inStock}
       sold={sold}
+      priceGuideHref={hasPriceGuide(sold.length) ? priceGuidePath(brand, model) : undefined}
       linkSections={[
         {
           title: `More from ${brand}`,

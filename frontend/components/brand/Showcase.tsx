@@ -39,6 +39,8 @@ export interface ShowcaseProps {
   inStock: CatalogListing[];
   sold: CatalogListing[];
   linkSections: { title: string; links: ShowcaseLink[] }[];
+  /** This subject's price guide, when enough have sold for one to exist. */
+  priceGuideHref?: string;
 }
 
 export function guitars(n: number): string {
@@ -55,7 +57,7 @@ function headlineSize(headline: string): string {
   return `clamp(${px(60)}, ${(12.5 * scale).toFixed(2)}vw, ${px(168)})`;
 }
 
-function toCardData(listing: CatalogListing): ListingCardData {
+export function toCardData(listing: CatalogListing): ListingCardData {
   return {
     id: listing.id,
     title: listing.listing_title,
@@ -95,6 +97,7 @@ export function Showcase({
   inStock,
   sold,
   linkSections,
+  priceGuideHref,
 }: ShowcaseProps) {
   const siteUrl = getSiteUrl();
   const soldShown = sold.slice(0, SOLD_SHOWN);
@@ -348,6 +351,14 @@ export function Showcase({
               {sold.length} {name} guitars sold here went for {formatPrice(stats.median)} or less.
               The lowest was {formatPrice(stats.low)} and the highest {formatPrice(stats.high)}.
             </p>
+            {priceGuideHref && (
+              <Link
+                href={priceGuideHref}
+                className="label-mono mt-5 inline-block border-b border-foreground/30 pb-1 text-foreground/70 transition-colors hover:border-primary hover:text-primary"
+              >
+                Full {name} price guide →
+              </Link>
+            )}
           </div>
 
           <figure className="m-0">

@@ -1,7 +1,11 @@
 import { MetadataRoute } from 'next';
 import { brandPath, listingPath } from '@/lib/seo';
 import { isIndexableModel, modelPath, summarizeModels } from '@/lib/models';
+import { fetchMerchProducts } from '@/lib/merch';
+import { listGuides } from '@/lib/price-guide-data';
+import { soldPageCount, soldPagePath } from '@/lib/sold-archive';
 import {
+  getSoldCount,
   getSoldListings,
   isIndexableBrand,
   summarizeBrands,
@@ -112,5 +116,60 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
           })),
         ];
 
-  return [...staticPages, ...brandPages, ...listingPages];
+  // Sold guitars keep their pages (photos, write-up, the price it went for) and those
+  // pages are indexable, but the sold page only links the newest few. Without these
+  // entries Google has no way to find the rest.
+  const soldPages: MetadataRoute.Sitemap = sold.map((listing) => ({
+    url: `${siteUrl}${listingPath(listing.id, listing.listing_title)}`,
+    changeFrequency: 'yearly' as const,
+    priority: 0.3,
+  }));
+
+  // Price guides exist only where enough has sold; the index is listed with them.
+  const guides = listGuides(active, sold);
+  const guidePages: MetadataRoute.Sitemap =
+    guides.length === 0
+      ? []
+      : [
+          { url: `${siteUrl}/price-guide`, changeFrequency: 'weekly', priority: 0.7 },
+          ...guides.map((guide) => ({
+            url: `${siteUrl}${guide.href}`,
+            changeFrequency: 'weekly' as const,
+            priority: 0.6,
+          })),
+        ];
+
+  // Pages two onward of the sold archive (page one is /sold, above).
+  const allSold = await getSoldCount();
+  const soldArchivePages: MetadataRoute.Sitemap = Array.from(
+    { length: soldPageCount(allSold) - 1 },
+    (_, index) => ({
+      url: `${siteUrl}${soldPagePath(index + 2)}`,
+      changeFrequency: 'weekly' as const,
+      priority: 0.3,
+    }),
+  );
+
+  const merch = await fetchMerchProducts();
+  const merchPages: MetadataRoute.Sitemap =
+    merch.length === 0
+      ? []
+      : [
+          { url: `${siteUrl}/merch`, changeFrequency: 'weekly', priority: 0.5 },
+          ...merch.map((product) => ({
+            url: `${siteUrl}/merch/${product.id}`,
+            changeFrequency: 'weekly' as const,
+            priority: 0.5,
+          })),
+        ];
+
+  return [
+    ...staticPages,
+    ...brandPages,
+    ...guidePages,
+    ...listingPages,
+    ...merchPages,
+    ...soldArchivePages,
+    ...soldPages,
+  ];
 }
