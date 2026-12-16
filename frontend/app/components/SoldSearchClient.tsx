@@ -16,25 +16,22 @@ import {
   ChevronDown,
   Check,
 } from 'lucide-react';
+import api from '@/lib/api';
 import { listingPath } from '@/lib/seo';
-
-export interface SoldListing {
-  id: string;
-  listing_title: string;
-  condition: string | null;
-  images: string[];
-  price: number;
-  currency: string;
-  scraped_at: string;
-  listed_at: string | null;
-}
+import { SOLD_PER_PAGE, soldDate, soldPagePath, type SoldListing } from '@/lib/sold-archive';
 
 interface SoldSearchClientProps {
-  initialListings: SoldListing[];
+  /** The guitars on this page of the archive, newest first, as the server rendered them. */
+  pageListings: SoldListing[];
+  page: number;
+  totalPages: number;
+  /** Everything in the archive, not just this page. */
+  totalCount: number;
+  /** Every condition that appears in the archive, for the filter. */
+  conditions: string[];
 }
 
-// 12 divides evenly across the 2- and 3-column breakpoints, so pages end on a full row.
-const ITEMS_PER_PAGE = 12;
+const ITEMS_PER_PAGE = SOLD_PER_PAGE;
 
 type SortOption = 'newest' | 'oldest' | 'price-low' | 'price-high' | 'alpha';
 
@@ -55,9 +52,7 @@ function formatPrice(price: number, currency: string = 'USD'): string {
   }).format(price);
 }
 
-function sortDate(listing: SoldListing): number {
-  return new Date(listing.listed_at || listing.scraped_at).getTime();
-}
+const sortDate = soldDate;
 
 // "Jul 2026" for the phone rows. Pinned to UTC so the server and the visitor's browser
 // print the same month for a sale logged near midnight; otherwise the row would fail
@@ -80,7 +75,18 @@ const phoneOutlineButtonClass =
 const phonePagerButtonClass =
   'label-mono flex h-12 items-center justify-center border-[1.5px] border-foreground text-foreground transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:border-foreground/20 disabled:text-foreground/35 cursor-pointer disabled:cursor-default';
 
-export default function SoldSearchClient({ initialListings }: SoldSearchClientProps) {
+export default function SoldSearchClient({
+  pageListings,
+  page,
+  totalPages: archivePages,
+  totalCount,
+  conditions: availableConditions,
+}: SoldSearchClientProps) {
+  // Browsing the archive is plain links between server-rendered pages. Searching,
+  // filtering or re-sorting needs every sold guitar at once, so the first time any of
+  // those is used the whole archive is fetched and the page carries on client-side.
+  const [archive, setArchive] = useState<SoldListing[] | null>(null);
+  const [archiveFailed, setArchiveFailed] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedConditions, setSelectedConditions] = useState<string[]>([]);
   const [minPrice, setMinPrice] = useState('');
@@ -115,8 +121,13 @@ export default function SoldSearchClient({ initialListings }: SoldSearchClientPr
     const sort = params.get('sort') as SortOption | null;
     if (sort) setSortBy(sort);
 
-    const page = parseInt(params.get('page') || '1', 10);
-    if (page > 1) setCurrentPage(page);
+    const urlPage = parseInt(params.get('page') || '1', 10);
+    if (urlPage > 1) {
+      // "/sold?page=3" was the archive's third page before pages had addresses of their own.
+      const filtered = q || conditions?.length || min || max || sort;
+      if (filtered) setCurrentPage(urlPage);
+      else window.location.replace(soldPagePath(urlPage));
+    }
   }, []);
 
   useEffect(() => {
@@ -132,24 +143,44 @@ export default function SoldSearchClient({ initialListings }: SoldSearchClientPr
     if (minPrice) params.set('minPrice', minPrice);
     if (maxPrice) params.set('maxPrice', maxPrice);
     if (sortBy !== 'newest') params.set('sort', sortBy);
-    if (currentPage > 1) params.set('page', currentPage.toString());
+    const paramString = params.toString();
+    if (paramString && currentPage > 1) params.set('page', currentPage.toString());
 
     // Deliberately the native history API rather than router.replace: router.replace makes an
-    // RSC request, which re-runs the server component and re-fetches the whole sold archive —
-    // once per keystroke while searching. replaceState keeps the URL shareable for free.
-    const paramString = params.toString();
-    window.history.replaceState(null, '', paramString ? `/sold?${paramString}` : '/sold');
-  }, [searchQuery, selectedConditions, minPrice, maxPrice, sortBy, currentPage]);
-
-  const availableConditions = useMemo(() => {
-    const conditions = new Set(
-      initialListings.map(l => l.condition).filter((c): c is string => Boolean(c))
+    // RSC request, which re-runs the server component — once per keystroke while searching.
+    // replaceState keeps the URL shareable for free. With nothing filtered the address is
+    // simply this archive page's own.
+    window.history.replaceState(
+      null,
+      '',
+      paramString ? `/sold?${params.toString()}` : soldPagePath(page),
     );
-    return Array.from(conditions).sort();
-  }, [initialListings]);
+  }, [searchQuery, selectedConditions, minPrice, maxPrice, sortBy, currentPage, page]);
+
+  const hasActiveFilters =
+    Boolean(searchQuery) || selectedConditions.length > 0 || Boolean(minPrice) ||
+    Boolean(maxPrice) || sortBy !== 'newest';
+
+  useEffect(() => {
+    if (!hasActiveFilters || archive || archiveFailed) return;
+    let cancelled = false;
+    api
+      .get<SoldListing[]>('/listings/sold')
+      .then((listings) => {
+        if (!cancelled) setArchive(listings);
+      })
+      .catch((error) => {
+        console.error('Error fetching the sold archive:', error);
+        if (!cancelled) setArchiveFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [hasActiveFilters, archive, archiveFailed]);
 
   const filteredListings = useMemo(() => {
-    let result = initialListings;
+    if (!archive) return [];
+    let result = archive;
 
     // Titles here carry make, model, year and finish, so they alone make a good search target.
     if (searchQuery) {
@@ -191,27 +222,31 @@ export default function SoldSearchClient({ initialListings }: SoldSearchClientPr
     });
 
     return result;
-  }, [initialListings, searchQuery, selectedConditions, minPrice, maxPrice, sortBy]);
+  }, [archive, searchQuery, selectedConditions, minPrice, maxPrice, sortBy]);
 
-  const totalPages = Math.ceil(filteredListings.length / ITEMS_PER_PAGE);
+  const archiveLoading = hasActiveFilters && !archive;
+  const totalPages = hasActiveFilters
+    ? Math.ceil(filteredListings.length / ITEMS_PER_PAGE)
+    : archivePages;
+  const shownPage = hasActiveFilters ? currentPage : page;
   const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
-  const paginatedListings = filteredListings.slice(startIndex, startIndex + ITEMS_PER_PAGE);
-  const hasActiveFilters =
-    Boolean(searchQuery) || selectedConditions.length > 0 || Boolean(minPrice) ||
-    Boolean(maxPrice) || sortBy !== 'newest';
+  const paginatedListings = hasActiveFilters
+    ? filteredListings.slice(startIndex, startIndex + ITEMS_PER_PAGE)
+    : pageListings;
+  const resultCount = hasActiveFilters ? filteredListings.length : totalCount;
   // Only what lives inside the phone filter panel counts towards its badge; search and
   // sort have their own controls in view.
   const panelFilterCount = selectedConditions.length + (minPrice || maxPrice ? 1 : 0);
 
   // A filter change can leave the reader stranded past the end of a shorter result set.
   useEffect(() => {
-    if (currentPage > totalPages && totalPages > 0) {
+    if (hasActiveFilters && currentPage > totalPages && totalPages > 0) {
       // The page comes from the URL as well as from clicks, so it is corrected here rather
       // than inside every filter setter.
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setCurrentPage(1);
     }
-  }, [currentPage, totalPages]);
+  }, [hasActiveFilters, currentPage, totalPages]);
 
   const clearFilters = () => {
     setSearchQuery('');
@@ -234,11 +269,62 @@ export default function SoldSearchClient({ initialListings }: SoldSearchClientPr
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const countLine = (
+  const countLine = archiveLoading ? (
+    <>{archiveFailed ? 'Search is unavailable right now' : 'Searching the archive…'}</>
+  ) : (
     <>
-      {filteredListings.length} guitar{filteredListings.length !== 1 ? 's' : ''}
+      {resultCount} guitar{resultCount !== 1 ? 's' : ''}
       {hasActiveFilters ? ' (filtered)' : ' sold'}
     </>
+  );
+
+  // With nothing filtered the pager is real links, one per archive page; with a filter
+  // on, the results exist only in this browser and the pager is buttons.
+  const pageLinks = !hasActiveFilters && totalPages > 1 && (
+    <nav aria-label="Sold archive pages" className="pt-6 pb-8">
+      <div className="grid grid-cols-2 gap-2 sm:flex sm:items-start sm:justify-between sm:gap-4">
+        {page > 1 ? (
+          <Link href={soldPagePath(page - 1)} rel="prev" className={`${phonePagerButtonClass} sm:shrink-0 sm:px-6 sm:whitespace-nowrap`}>
+            &larr; Previous
+          </Link>
+        ) : (
+          <span aria-hidden className={`${phonePagerButtonClass} border-foreground/20 text-foreground/35 sm:shrink-0 sm:px-6 sm:whitespace-nowrap`}>
+            &larr; Previous
+          </span>
+        )}
+        {page < totalPages ? (
+          <Link href={soldPagePath(page + 1)} rel="next" className={`${phonePagerButtonClass} sm:order-last sm:shrink-0 sm:px-6 sm:whitespace-nowrap`}>
+            Next &rarr;
+          </Link>
+        ) : (
+          <span aria-hidden className={`${phonePagerButtonClass} border-foreground/20 text-foreground/35 sm:order-last sm:shrink-0 sm:px-6 sm:whitespace-nowrap`}>
+            Next &rarr;
+          </span>
+        )}
+        <ol className="col-span-2 mt-2 flex flex-wrap justify-center gap-1.5 sm:mt-0">
+          {Array.from({ length: totalPages }, (_, i) => i + 1).map((n) => (
+            <li key={n}>
+              {n === page ? (
+                <span
+                  aria-current="page"
+                  className="label-mono flex h-11 min-w-11 items-center justify-center bg-foreground px-2 text-background"
+                >
+                  {n}
+                </span>
+              ) : (
+                <Link
+                  href={soldPagePath(n)}
+                  aria-label={`Page ${n}`}
+                  className="label-mono flex h-11 min-w-11 items-center justify-center border border-foreground/25 px-2 text-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                >
+                  {n}
+                </Link>
+              )}
+            </li>
+          ))}
+        </ol>
+      </div>
+    </nav>
   );
 
   const filterControls = (
@@ -426,7 +512,16 @@ export default function SoldSearchClient({ initialListings }: SoldSearchClientPr
           </div>
         )}
 
-        {filteredListings.length === 0 ? (
+        {archiveLoading ? (
+          <div className="mt-6 border-[1.5px] border-foreground/20 p-5" role="status">
+            <p className="label-mono text-primary">
+              {archiveFailed ? 'Could not load the archive' : 'Searching'}
+            </p>
+            <p className="mt-2 text-[17px] leading-[1.3] font-semibold">
+              {archiveFailed ? 'Clear the filters to keep browsing.' : 'Going through every sold guitar…'}
+            </p>
+          </div>
+        ) : resultCount === 0 ? (
           <div className="mt-6 border-[1.5px] border-foreground/20 p-5" role="status">
             <p className="label-mono text-primary">Nothing here</p>
             <p className="mt-2 text-[17px] leading-[1.3] font-semibold">No sold guitars match that.</p>
@@ -459,7 +554,7 @@ export default function SoldSearchClient({ initialListings }: SoldSearchClientPr
                         fill
                         sizes="88px"
                         className="object-cover"
-                        loading={index < 3 && currentPage === 1 ? 'eager' : 'lazy'}
+                        loading={index < 3 && shownPage === 1 ? 'eager' : 'lazy'}
                       />
                     )}
                   </div>
@@ -481,7 +576,9 @@ export default function SoldSearchClient({ initialListings }: SoldSearchClientPr
               ))}
             </div>
 
-            {totalPages > 1 && (
+            {pageLinks}
+
+            {hasActiveFilters && totalPages > 1 && (
               <div className="px-0 pt-5">
                 <div className="grid grid-cols-2 gap-2">
                   <button
@@ -592,7 +689,15 @@ export default function SoldSearchClient({ initialListings }: SoldSearchClientPr
             </div>
           </div>
 
-          {filteredListings.length === 0 ? (
+          {archiveLoading ? (
+            <Card className="p-12 text-center" role="status">
+              <p className="text-foreground/70">
+                {archiveFailed
+                  ? 'Could not load the archive. Clear the filters to keep browsing.'
+                  : 'Going through every sold guitar…'}
+              </p>
+            </Card>
+          ) : resultCount === 0 ? (
             <Card className="p-12 text-center">
               <div className="flex flex-col items-center gap-4">
                 <div className="text-6xl">🎸</div>
@@ -610,7 +715,8 @@ export default function SoldSearchClient({ initialListings }: SoldSearchClientPr
                   <SoldCard key={listing.id} listing={listing} priority={index < 3} />
                 ))}
               </div>
-              {totalPages > 1 && (
+              {pageLinks}
+              {hasActiveFilters && totalPages > 1 && (
                 <div className="flex items-center justify-between mt-8 pb-8">
                   <div className="text-sm text-foreground/70">
                     Page {currentPage} of {totalPages}
@@ -674,9 +780,9 @@ function SoldCard({ listing, priority = false }: { listing: SoldListing; priorit
           <div className="label-mono absolute top-2 left-2 bg-primary text-primary-foreground px-2 py-1">
             Sold
           </div>
-          {listing.images && listing.images.length > 1 && (
+          {(listing.image_count ?? listing.images?.length ?? 0) > 1 && (
             <div className="label-mono absolute bottom-2 right-2 bg-foreground/60 text-primary-foreground px-2 py-1">
-              +{listing.images.length - 1} photos
+              +{(listing.image_count ?? listing.images.length) - 1} photos
             </div>
           )}
         </div>

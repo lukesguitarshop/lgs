@@ -1,4 +1,5 @@
 import { jsonLdHtml } from '@/lib/json-ld';
+import { averageRating, isFirstPartyReview, type ShopReview } from '@/lib/reviews';
 import {
   SITE_NAME,
   extractBrand,
@@ -54,8 +55,18 @@ function returnPolicy(siteUrl: string) {
  * between feed fetches, so it is built from the same helpers as /api/feed: the two
  * disagreeing is what gets a listing disapproved.
  */
-export function ProductJsonLd({ listing }: { listing: Listing }) {
+export function ProductJsonLd({
+  listing,
+  reviews = [],
+}: {
+  listing: Listing;
+  /** Reviews of this guitar that are shown on its page. */
+  reviews?: ShopReview[];
+}) {
   const siteUrl = getSiteUrl();
+  // Search engines are told only about reviews written on this site; see lib/reviews.ts.
+  const marked = reviews.filter(isFirstPartyReview);
+  const rating = averageRating(marked);
   const brand = extractBrand(listing.listing_title);
   const color = extractColor(listing.listing_title);
   const url = `${siteUrl}${listingPath(listing.id, listing.listing_title)}`;
@@ -78,6 +89,27 @@ export function ProductJsonLd({ listing }: { listing: Listing }) {
         '@type': 'Brand',
         name: brand,
       },
+    }),
+    ...(rating !== null && {
+      aggregateRating: {
+        '@type': 'AggregateRating',
+        ratingValue: rating,
+        reviewCount: marked.length,
+        bestRating: 5,
+        worstRating: 1,
+      },
+      review: marked.map((review) => ({
+        '@type': 'Review',
+        author: { '@type': 'Person', name: review.reviewer_name || 'Verified buyer' },
+        datePublished: review.review_date.slice(0, 10),
+        reviewRating: {
+          '@type': 'Rating',
+          ratingValue: review.rating,
+          bestRating: 5,
+          worstRating: 1,
+        },
+        ...(review.review_text && { reviewBody: review.review_text }),
+      })),
     }),
     offers: {
       '@type': 'Offer',

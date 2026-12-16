@@ -9,6 +9,7 @@ import {
 } from '@/lib/catalog';
 import { formatPrice } from '@/lib/format';
 import { isIndexableModel, modelPath, summarizeModels } from '@/lib/models';
+import { hasPriceGuide, priceGuidePath } from '@/lib/price-guide';
 import { SITE_NAME, brandFromSlug, brandPath } from '@/lib/seo';
 
 /**
@@ -89,6 +90,7 @@ export default async function BrandPage({ params }: PageProps) {
       trail={[{ label: 'Shop by brand', href: '/guitars' }]}
       inStock={inStock}
       sold={sold}
+      priceGuideHref={hasPriceGuide(sold.length) ? priceGuidePath(brand) : undefined}
       linkSections={[
         {
           title: `${brand} by model`,

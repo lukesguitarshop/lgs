@@ -2,7 +2,10 @@ import { MetadataRoute } from 'next';
 import { brandPath, listingPath } from '@/lib/seo';
 import { isIndexableModel, modelPath, summarizeModels } from '@/lib/models';
 import { fetchMerchProducts } from '@/lib/merch';
+import { listGuides } from '@/lib/price-guide-data';
+import { soldPageCount, soldPagePath } from '@/lib/sold-archive';
 import {
+  getSoldCount,
   getSoldListings,
   isIndexableBrand,
   summarizeBrands,
@@ -122,6 +125,31 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.3,
   }));
 
+  // Price guides exist only where enough has sold; the index is listed with them.
+  const guides = listGuides(active, sold);
+  const guidePages: MetadataRoute.Sitemap =
+    guides.length === 0
+      ? []
+      : [
+          { url: `${siteUrl}/price-guide`, changeFrequency: 'weekly', priority: 0.7 },
+          ...guides.map((guide) => ({
+            url: `${siteUrl}${guide.href}`,
+            changeFrequency: 'weekly' as const,
+            priority: 0.6,
+          })),
+        ];
+
+  // Pages two onward of the sold archive (page one is /sold, above).
+  const allSold = await getSoldCount();
+  const soldArchivePages: MetadataRoute.Sitemap = Array.from(
+    { length: soldPageCount(allSold) - 1 },
+    (_, index) => ({
+      url: `${siteUrl}${soldPagePath(index + 2)}`,
+      changeFrequency: 'weekly' as const,
+      priority: 0.3,
+    }),
+  );
+
   const merch = await fetchMerchProducts();
   const merchPages: MetadataRoute.Sitemap =
     merch.length === 0
@@ -135,5 +163,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
           })),
         ];
 
-  return [...staticPages, ...brandPages, ...listingPages, ...merchPages, ...soldPages];
+  return [
+    ...staticPages,
+    ...brandPages,
+    ...guidePages,
+    ...listingPages,
+    ...merchPages,
+    ...soldArchivePages,
+    ...soldPages,
+  ];
 }

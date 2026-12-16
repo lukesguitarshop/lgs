@@ -3,7 +3,9 @@ import { notFound, permanentRedirect } from 'next/navigation';
 import ListingDetail from './ListingDetail';
 import { ProductJsonLd } from './ProductJsonLd';
 import { BreadcrumbJsonLd } from './BreadcrumbJsonLd';
+import { BuyerReviews } from './BuyerReviews';
 import { ListingCard } from '@/components/listing/ListingCard';
+import { getAllReviews, reviewsForListing } from '@/lib/reviews';
 import { getActiveListings, similarListings } from '@/lib/catalog';
 import { extractModel, modelPath } from '@/lib/models';
 import {
@@ -91,12 +93,17 @@ export default async function ListingPage({ params }: PageProps) {
   // A sold guitar's page stays up for the people still arriving from Google and old
   // links, and points them at what they can actually buy.
   const similar = listing.disabled ? similarListings(listing, await getActiveListings(), 4) : [];
+  // Only a guitar that has sold can have a review from its buyer.
+  const reviews = listing.disabled
+    ? reviewsForListing(await getAllReviews(), listing.listing_title)
+    : [];
 
   return (
     <>
-      <ProductJsonLd listing={listing} />
+      <ProductJsonLd listing={listing} reviews={reviews} />
       <BreadcrumbJsonLd listing={listing} />
       <ListingDetail listing={listing} />
+      <BuyerReviews reviews={reviews} />
       {similar.length > 0 && (
         <section
           aria-labelledby="similar"
