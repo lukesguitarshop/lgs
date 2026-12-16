@@ -1,6 +1,7 @@
 import { MetadataRoute } from 'next';
 import { brandPath, listingPath } from '@/lib/seo';
 import { isIndexableModel, modelPath, summarizeModels } from '@/lib/models';
+import { fetchMerchProducts } from '@/lib/merch';
 import {
   getSoldListings,
   isIndexableBrand,
@@ -112,5 +113,27 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
           })),
         ];
 
-  return [...staticPages, ...brandPages, ...listingPages];
+  // Sold guitars keep their pages (photos, write-up, the price it went for) and those
+  // pages are indexable, but the sold page only links the newest few. Without these
+  // entries Google has no way to find the rest.
+  const soldPages: MetadataRoute.Sitemap = sold.map((listing) => ({
+    url: `${siteUrl}${listingPath(listing.id, listing.listing_title)}`,
+    changeFrequency: 'yearly' as const,
+    priority: 0.3,
+  }));
+
+  const merch = await fetchMerchProducts();
+  const merchPages: MetadataRoute.Sitemap =
+    merch.length === 0
+      ? []
+      : [
+          { url: `${siteUrl}/merch`, changeFrequency: 'weekly', priority: 0.5 },
+          ...merch.map((product) => ({
+            url: `${siteUrl}/merch/${product.id}`,
+            changeFrequency: 'weekly' as const,
+            priority: 0.5,
+          })),
+        ];
+
+  return [...staticPages, ...brandPages, ...listingPages, ...merchPages, ...soldPages];
 }
