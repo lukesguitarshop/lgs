@@ -12,6 +12,7 @@ import { ShoppingCart, ArrowLeft, Loader2, CreditCard, LogIn, MapPin, Plus, Penc
 import PayPalCheckoutButton from '@/components/PayPalCheckoutButton';
 import ShippingAddressModal from '@/components/checkout/ShippingAddressModal';
 import DiscountCodeField, { type AppliedDiscount } from '@/components/checkout/DiscountCodeField';
+import type { Promo } from '@/lib/promo';
 import { computeCheckoutTotals } from '@/lib/checkout-totals';
 import { useAuth } from '@/contexts/AuthContext';
 import { ShippingAddress } from '@/lib/auth';
@@ -96,6 +97,7 @@ export default function CheckoutPage() {
   const [applyCredit, setApplyCredit] = useState(false);
   const [discount, setDiscount] = useState<AppliedDiscount | null>(null);
   const checkoutLogged = useRef(false);
+  const promoTried = useRef(false);
 
   // Load cart from localStorage and fetch pending items
   useEffect(() => {
@@ -145,6 +147,28 @@ export default function CheckoutPage() {
     if (loading || !isAuthenticated || cartItems.length === 0 || checkoutLogged.current) return;
     checkoutLogged.current = true;
     logCheckoutStarted(cartItems);
+  }, [loading, isAuthenticated, cartItems]);
+
+  // A new customer's offer is put on for them, so nobody has to dig the code out of an
+  // email. Tried once: if they take it off, or the API turns it down, it stays off.
+  useEffect(() => {
+    if (loading || !isAuthenticated || cartItems.length === 0 || promoTried.current) return;
+    promoTried.current = true;
+    const applyPromo = async () => {
+      try {
+        const promo = await api.authGet<Promo | null>('/promo');
+        if (!promo?.code) return;
+        const quote = await api.authPost<AppliedDiscount>('/checkout/discount/quote', {
+          code: promo.code,
+          items: cartItems.map((item) => ({ listingId: item.id, quantity: 1 })),
+        });
+        // A code they typed in the meantime wins.
+        setDiscount((current) => current ?? quote);
+      } catch {
+        // Not usable on this cart. The code box is still there, and says why if they try.
+      }
+    };
+    applyPromo();
   }, [loading, isAuthenticated, cartItems]);
 
   // Load saved address from user profile

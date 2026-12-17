@@ -15,6 +15,7 @@ public class AuthController : ControllerBase
     private readonly MongoDbService _mongoDbService;
     private readonly AuthService _authService;
     private readonly EmailService _emailService;
+    private readonly PromoService _promoService;
     private readonly IConfiguration _configuration;
     private readonly ILogger<AuthController> _logger;
 
@@ -22,12 +23,14 @@ public class AuthController : ControllerBase
         MongoDbService mongoDbService,
         AuthService authService,
         EmailService emailService,
+        PromoService promoService,
         IConfiguration configuration,
         ILogger<AuthController> logger)
     {
         _mongoDbService = mongoDbService;
         _authService = authService;
         _emailService = emailService;
+        _promoService = promoService;
         _configuration = configuration;
         _logger = logger;
     }
@@ -79,7 +82,8 @@ public class AuthController : ControllerBase
                 var newVerificationToken = await _mongoDbService.CreateEmailVerificationTokenAsync(existingUser.Id!);
                 var frontendUrl = _configuration["FrontendUrl"] ?? "http://localhost:3000";
                 var newVerificationLink = $"{frontendUrl}/verify-email?token={newVerificationToken.Token}";
-                var resent = await _emailService.SendEmailVerificationAsync(email, newVerificationLink);
+                var resent = await _emailService.SendEmailVerificationAsync(
+                    email, newVerificationLink, await _promoService.GetUsableCodeAsync(existingUser.Id!));
                 if (!resent)
                 {
                     _logger.LogWarning("VERIFICATION EMAIL FAILED to send to {Email} (existing unverified user)", email);
@@ -125,7 +129,8 @@ public class AuthController : ControllerBase
         var verificationToken = await _mongoDbService.CreateEmailVerificationTokenAsync(user.Id!);
         var frontendBaseUrl = _configuration["FrontendUrl"] ?? "http://localhost:3000";
         var verificationLink = $"{frontendBaseUrl}/verify-email?token={verificationToken.Token}";
-        var verificationSent = await _emailService.SendEmailVerificationAsync(email, verificationLink);
+        var verificationSent = await _emailService.SendEmailVerificationAsync(
+            email, verificationLink, await _promoService.GetUsableCodeAsync(user.Id!));
         if (verificationSent)
         {
             _logger.LogInformation("Verification email sent to: {Email}", email);
@@ -663,7 +668,8 @@ public class AuthController : ControllerBase
         var verificationToken = await _mongoDbService.CreateEmailVerificationTokenAsync(user.Id!);
         var frontendUrl = _configuration["FrontendUrl"] ?? "http://localhost:3000";
         var verificationLink = $"{frontendUrl}/verify-email?token={verificationToken.Token}";
-        var resent = await _emailService.SendEmailVerificationAsync(email, verificationLink);
+        var resent = await _emailService.SendEmailVerificationAsync(
+            email, verificationLink, await _promoService.GetUsableCodeAsync(user.Id!));
         if (resent)
         {
             _logger.LogInformation("Resent verification email to: {Email}", email);

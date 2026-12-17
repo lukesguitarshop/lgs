@@ -14,6 +14,8 @@ import { AuthProvider } from "@/contexts/AuthContext";
 import { LoginModal } from "@/components/auth/LoginModal";
 import { RegisterModal } from "@/components/auth/RegisterModal";
 import MerchUpsellDialog from "@/components/merch/MerchUpsellDialog";
+import PromoBar from "@/components/promo/PromoBar";
+import PromoPopup from "@/components/promo/PromoPopup";
 import { ToastProvider } from "@/components/ui/toast";
 import GoogleAnalytics from "@/components/GoogleAnalytics";
 import VisitSourceTracker from "@/components/VisitSourceTracker";
@@ -216,6 +218,7 @@ export default function RootLayout({
           <AuthProvider>
             <ImpersonationBanner />
             <FreeShippingBanner />
+            <PromoBar />
             <SiteChrome>
               <Header />
             </SiteChrome>
@@ -226,6 +229,7 @@ export default function RootLayout({
             <LoginModal />
             <RegisterModal />
             <MerchUpsellDialog />
+            <PromoPopup />
           </AuthProvider>
         </ToastProvider>
       </body>

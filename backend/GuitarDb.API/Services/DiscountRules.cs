@@ -20,7 +20,14 @@ public static class DiscountRules
 
     public static string Normalize(string? typed) => (typed ?? string.Empty).Trim().ToUpperInvariant();
 
-    public static DiscountCheck Evaluate(DiscountCode? code, DateTime utcNow, string? userId, long usesByUser)
+    public const string NewCustomersOnly = "That code is for a first guitar order only.";
+
+    /// <param name="isNewCustomer">
+    /// Whether the account has never bought a guitar. Only matters to a code that is
+    /// limited to new customers.
+    /// </param>
+    public static DiscountCheck Evaluate(
+        DiscountCode? code, DateTime utcNow, string? userId, long usesByUser, bool isNewCustomer = true)
     {
         if (code == null || !code.Active) return DiscountCheck.Fail(NotValid);
         if (utcNow < code.StartsAt) return DiscountCheck.Fail("That code isn't active yet.");
@@ -28,6 +35,7 @@ public static class DiscountRules
         if (string.IsNullOrEmpty(userId)) return DiscountCheck.Fail("Sign in to use a discount code.");
         if (code.MaxUsesPerUser.HasValue && usesByUser >= code.MaxUsesPerUser.Value)
             return DiscountCheck.Fail("You've already used that code.");
+        if (code.NewCustomersOnly && !isNewCustomer) return DiscountCheck.Fail(NewCustomersOnly);
         if (code.MaxUses.HasValue && code.UsedCount >= code.MaxUses.Value)
             return DiscountCheck.Fail("That code has reached its limit.");
 
@@ -36,14 +44,16 @@ public static class DiscountRules
 
     /// <summary>
     /// The amount a percent-off code removes from the eligible prices, rounded to the
-    /// cent and never more than those prices add up to.
+    /// cent and never more than those prices add up to, or than the code's dollar cap.
     /// </summary>
-    public static decimal ComputeDiscount(IEnumerable<decimal> eligiblePrices, decimal percentOff)
+    public static decimal ComputeDiscount(
+        IEnumerable<decimal> eligiblePrices, decimal percentOff, decimal? maxAmountOff = null)
     {
         var eligible = eligiblePrices.Sum();
         if (eligible <= 0m || percentOff <= 0m) return 0m;
 
         var discount = Math.Round(eligible * percentOff / 100m, 2, MidpointRounding.AwayFromZero);
+        if (maxAmountOff.HasValue) discount = Math.Min(discount, Math.Max(0m, maxAmountOff.Value));
         return Math.Min(discount, eligible);
     }
 }

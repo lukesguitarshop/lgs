@@ -8,6 +8,8 @@ import { cn } from '@/lib/utils';
 export interface AppliedDiscount {
   code: string;
   percentOff: number;
+  /** The most the code takes off an order, when it has a limit. */
+  maxAmountOff?: number | null;
   discountAmount: number;
 }
 
@@ -63,8 +65,9 @@ export default function DiscountCodeField({
     return (
       <div className={cn('flex items-center justify-between gap-3 text-[15px] leading-[1.4] md:text-base', className)}>
         <span className="flex min-w-0 items-center gap-2 text-foreground/65">
-          <span className="truncate">
-            Code <span className="label-mono text-foreground">{applied.code}</span> ({applied.percentOff}% off)
+          <span className="min-w-0">
+            Code <span className="label-mono text-foreground">{applied.code}</span> ({applied.percentOff}% off
+            {applied.maxAmountOff != null && `, up to $${applied.maxAmountOff}`})
           </span>
           <button
             type="button"

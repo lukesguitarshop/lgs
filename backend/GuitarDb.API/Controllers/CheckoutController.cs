@@ -148,7 +148,7 @@ public class CheckoutController : ControllerBase
         order.AdminNotes = note;
     }
 
-    private record AppliedDiscount(string Code, decimal PercentOff, decimal Amount);
+    private record AppliedDiscount(string Code, decimal PercentOff, decimal? MaxAmountOff, decimal Amount);
 
     /// <summary>
     /// Works out what a typed discount code takes off this cart. Returns neither a
@@ -167,7 +167,10 @@ public class CheckoutController : ControllerBase
             ? await _mongoDbService.CountDiscountRedemptionsByUserAsync(normalized, userId)
             : 0;
 
-        var check = DiscountRules.Evaluate(code, DateTime.UtcNow, userId, usesByUser);
+        var isNewCustomer = code is not { NewCustomersOnly: true } || userId == null
+            || !await _mongoDbService.HasBoughtGuitarAsync(userId);
+
+        var check = DiscountRules.Evaluate(code, DateTime.UtcNow, userId, usesByUser, isNewCustomer);
         if (!check.Valid) return (null, check.Error);
 
         var reservations = await _mongoDbService.GetActiveReservationsByListingIdsAsync(
@@ -181,10 +184,10 @@ public class CheckoutController : ControllerBase
             })
             .Select(l => chargeAmounts.GetValueOrDefault(l.Id!, l.Price));
 
-        var amount = DiscountRules.ComputeDiscount(eligiblePrices, code!.PercentOff);
+        var amount = DiscountRules.ComputeDiscount(eligiblePrices, code!.PercentOff, code.MaxAmountOff);
         if (amount <= 0m) return (null, DiscountRules.NoEligibleItems);
 
-        return (new AppliedDiscount(normalized, code.PercentOff, amount), null);
+        return (new AppliedDiscount(normalized, code.PercentOff, code.MaxAmountOff, amount), null);
     }
 
     /// <summary>Copies the discount a Stripe session was created with onto the order.</summary>
@@ -257,6 +260,7 @@ public class CheckoutController : ControllerBase
         {
             code = discount.Code,
             percentOff = discount.PercentOff,
+            maxAmountOff = discount.MaxAmountOff,
             discountAmount = discount.Amount
         });
     }

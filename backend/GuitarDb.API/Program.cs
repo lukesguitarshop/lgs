@@ -52,6 +52,9 @@ builder.Services.AddHttpClient<ReviewScraperService>(client =>
 // Register AuthService
 builder.Services.AddSingleton<AuthService>();
 
+// The seasonal signup offer: whether it is running, and who can still use it.
+builder.Services.AddSingleton<PromoService>();
+
 // Register EmailService
 builder.Services.AddSingleton<EmailService>();
 

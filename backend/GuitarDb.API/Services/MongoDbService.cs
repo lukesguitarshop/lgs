@@ -4073,6 +4073,27 @@ public class MongoDbService
     }
 
     /// <summary>
+    /// Whether this account has ever bought a guitar, or put a deposit on one, including
+    /// as a guest under the same email. Cancelled orders don't count, and neither does
+    /// merch: a shirt bought beside a guitar is its own order and is not a guitar sale.
+    /// </summary>
+    public async Task<bool> HasBoughtGuitarAsync(string userId)
+    {
+        var f = Builders<Order>.Filter;
+        var user = await GetUserByIdAsync(userId);
+        var theirs = string.IsNullOrEmpty(user?.Email)
+            ? f.Eq(o => o.UserId, userId)
+            : f.Or(f.Eq(o => o.UserId, userId), f.Eq(o => o.GuestEmail, user.Email));
+
+        // Strength 2 ignores case: a guest can type their email any way they like.
+        return await _ordersCollection
+            .Find(
+                f.And(theirs, f.Ne(o => o.Status, "cancelled"), f.Ne(o => o.OrderType, OrderType.Merch)),
+                new FindOptions { Collation = new Collation("en", strength: CollationStrength.Secondary) })
+            .AnyAsync();
+    }
+
+    /// <summary>
     /// Records that an order used a code and bumps the code's use count. Safe to call
     /// twice for the same order: the second call is a no-op.
     /// </summary>

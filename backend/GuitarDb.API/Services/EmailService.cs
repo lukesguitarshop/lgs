@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Mail;
 using System.Text.RegularExpressions;
+using GuitarDb.API.Models;
 
 namespace GuitarDb.API.Services;
 
@@ -358,9 +359,11 @@ public class EmailService
     /// <summary>
     /// Send email verification email
     /// </summary>
+    /// <param name="promo">The signup offer to include, when one is running for this account.</param>
     public async Task<bool> SendEmailVerificationAsync(
         string recipientEmail,
-        string verificationLink)
+        string verificationLink,
+        DiscountCode? promo = null)
     {
         if (!_isEnabled || string.IsNullOrEmpty(recipientEmail))
         {
@@ -368,9 +371,35 @@ public class EmailService
             return false;
         }
 
-        var subject = "Verify Your Email - Luke's Guitar Shop";
+        var (subject, body) = BuildEmailVerification(verificationLink, promo);
+        return await SendEmailAsync(recipientEmail, subject, body);
+    }
+
+    /// <summary>
+    /// The verification email's subject and body. With a promo, the code goes above the
+    /// button, so one email carries both the code and the click that lets them use it.
+    /// </summary>
+    public static (string Subject, string Body) BuildEmailVerification(string verificationLink, DiscountCode? promo)
+    {
+        var subject = promo == null
+            ? "Verify Your Email - Luke's Guitar Shop"
+            : $"Your {promo.PercentOff:0.##}% off code - Luke's Guitar Shop";
+
+        var offer = promo == null ? "" : $@"
+<div style=""{QuoteStyle} margin: 0 0 20px;"">
+<h3 style=""margin: 0 0 8px; font-family: {MonoFont}; font-weight: 500; font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: {Oxblood};"">Your code</h3>
+<div style=""margin: 0 0 10px; font-family: {HeadingFont}; font-size: 34px; line-height: 1.1; color: {Ink};"">{E(promo.Code)}</div>
+<p style=""margin: 0;""><strong>{E(PromoService.Describe(promo))}</strong> Good through {PromoService.LastDay(promo):MMMM d}. Sign in and we'll apply it at checkout for you.</p>
+</div>
+";
+
+        var fineprint = promo == null ? "" : $@"
+<p style=""font-size: 12px; color: {MutedColor};"">One use per account, for customers who haven't bought a guitar from us before. Doesn't apply to merch, accepted offers, holds or deposits.</p>
+";
+
         var body = $@"
 <h2>Welcome to Luke's Guitar Shop!</h2>
+{offer}
 <p>Thank you for creating an account. Please verify your email address by clicking the link below:</p>
 
 <p><a href=""{E(verificationLink)}"" style=""{ButtonStyle}"">Verify Email</a></p>
@@ -381,10 +410,10 @@ public class EmailService
 <p><strong>This link will expire in 24 hours.</strong></p>
 
 <p>If you didn't create an account, you can safely ignore this email.</p>
-
+{fineprint}
 ";
 
-        return await SendEmailAsync(recipientEmail, subject, body);
+        return (subject, body);
     }
 
     /// <summary>

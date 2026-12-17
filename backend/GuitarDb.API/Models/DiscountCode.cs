@@ -19,6 +19,16 @@ public class DiscountCode
     [BsonElement("percent_off")]
     public decimal PercentOff { get; set; }
 
+    /// <summary>The most the code can take off one order, in dollars. Null means no cap.</summary>
+    [BsonElement("max_amount_off")]
+    [BsonIgnoreIfNull]
+    public decimal? MaxAmountOff { get; set; }
+
+    /// <summary>Only for accounts that have never bought a guitar here.</summary>
+    [BsonElement("new_customers_only")]
+    [BsonIgnoreIfDefault]
+    public bool NewCustomersOnly { get; set; }
+
     [BsonElement("starts_at")]
     [BsonDateTimeOptions(Kind = DateTimeKind.Utc)]
     public DateTime StartsAt { get; set; } = DateTime.UtcNow;
@@ -43,7 +53,7 @@ public class DiscountCode
     [BsonElement("used_count")]
     public int UsedCount { get; set; }
 
-    /// <summary>Where the code came from: "newsletter" or "manual".</summary>
+    /// <summary>Where the code came from: "newsletter", "promo" or "manual".</summary>
     [BsonElement("source")]
     public string Source { get; set; } = DiscountCodeSource.Manual;
 
@@ -56,6 +66,7 @@ public static class DiscountCodeSource
 {
     public const string Manual = "manual";
     public const string Newsletter = "newsletter";
+    public const string Promo = "promo";
 }
 
 /// <summary>
