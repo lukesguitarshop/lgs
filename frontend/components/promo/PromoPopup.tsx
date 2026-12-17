@@ -13,6 +13,7 @@ import { event } from '@/lib/analytics';
 import { api } from '@/lib/api';
 import {
   isSnoozed,
+  OPEN_PROMO_EVENT,
   popupAllowedOn,
   promoEndLabel,
   PROMO_SNOOZE_KEY,
@@ -51,7 +52,8 @@ function visitorIsBusy(): boolean {
 /**
  * The new-customer offer, shown once to a signed-out visitor after a few seconds of
  * browsing, with the signup form right in it. The code itself arrives in the
- * verification email. Mounted once in the root layout; whether an offer is running, and
+ * verification email. Clicking the banner at the top of the page opens it too, at any
+ * time, closed before or not. Mounted once in the root layout; whether an offer is running, and
  * what it is, comes from the API.
  */
 export default function PromoPopup() {
@@ -96,6 +98,18 @@ export default function PromoPopup() {
       clearTimeout(timer);
     };
   }, [eligible]);
+
+  useEffect(() => {
+    const onRequest = (e: Event) => {
+      setPromo((e as CustomEvent<Promo>).detail);
+      setOpen(true);
+      // They have seen it now, so it need not open itself later.
+      setDone(true);
+      event('promo_banner_click');
+    };
+    window.addEventListener(OPEN_PROMO_EVENT, onRequest);
+    return () => window.removeEventListener(OPEN_PROMO_EVENT, onRequest);
+  }, []);
 
   const close = () => {
     if (!sentTo) snooze(SNOOZE_CLOSED_MS);

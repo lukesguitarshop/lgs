@@ -8,6 +8,9 @@ export interface Promo {
   lastDay: string;
 }
 
+/** Fired on window, with the Promo as its detail, to open the popup on request. */
+export const OPEN_PROMO_EVENT = 'lgs:open-promo';
+
 /** Holds the time (ms) until which the popup stays away. */
 export const PROMO_SNOOZE_KEY = 'promo_popup_snoozed_until';
 
