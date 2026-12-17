@@ -122,6 +122,36 @@ const VALID_TABS: string[] = TAB_ITEMS.map(t => t.value);
 
 const REVIEWS_PER_PAGE = 12;
 
+/** The API hands out at most this many reviews a page. */
+const REVIEWS_API_PAGE_SIZE = 100;
+/** A ceiling on the paging, in case the API ever misreports its page count. */
+const REVIEWS_API_MAX_PAGES = 20;
+
+function reviewsPage(page: number): Promise<ReviewsResponse> {
+  return api.get<ReviewsResponse>(`/reviews?pageSize=${REVIEWS_API_PAGE_SIZE}&page=${page}`);
+}
+
+/**
+ * Every review, not just the first page: search and the date filter run in the browser,
+ * so they need the whole list. Mirrors getAllReviews in lib/reviews.ts, which is the
+ * server-side version of the same loop.
+ */
+async function fetchAllReviews(): Promise<{ reviews: Review[]; totalCount: number }> {
+  const first = await reviewsPage(1);
+  const lastPage = Math.min(first.total_pages, REVIEWS_API_MAX_PAGES);
+  const rest = await Promise.all(
+    Array.from({ length: Math.max(lastPage - 1, 0) }, (_, i) => reviewsPage(i + 2))
+  );
+  // A review added between two requests shifts the pages and can repeat one; keep the first.
+  const byId = new Map<string, Review>();
+  for (const body of [first, ...rest]) {
+    for (const review of body.reviews) {
+      if (!byId.has(review.id)) byId.set(review.id, review);
+    }
+  }
+  return { reviews: [...byId.values()], totalCount: first.total_count };
+}
+
 // Reviews Tab Component
 function ReviewsTab() {
   const [reviews, setReviews] = useState<Review[]>([]);
@@ -138,11 +168,11 @@ function ReviewsTab() {
     async function fetchData() {
       try {
         const [reviewsResponse, statsResponse] = await Promise.all([
-          api.get<ReviewsResponse>('/reviews?pageSize=200'),
+          fetchAllReviews(),
           api.get<ReviewStats>('/reviews/stats?recentDays=30'),
         ]);
         setReviews(reviewsResponse.reviews);
-        setTotalCount(reviewsResponse.total_count);
+        setTotalCount(reviewsResponse.totalCount);
         setStats(statsResponse);
       } catch (err) {
         setError('Failed to load reviews');
