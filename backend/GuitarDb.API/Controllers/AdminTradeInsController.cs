@@ -300,6 +300,19 @@ public class AdminTradeInsController : ControllerBase
         return Ok(new { id = req.Id, sentTo = req.Email });
     }
 
+    /// <summary>Backs out a mistaken "Mark Received": the trade-in goes back to accepted, label and all.</summary>
+    [HttpPost("{id}/undo-received")]
+    public async Task<IActionResult> UndoReceived(string id)
+    {
+        var req = await _mongoDbService.GetTradeInRequestByIdAsync(id);
+        if (req == null) return NotFound(new { error = "Not found" });
+        if (!TradeInRules.CanUndoReceive(req)) return Refuse("undo received on", req);
+        req.Shipping.ReceivedAt = null;
+        req.Status = TradeInStatus.Accepted;
+        await _mongoDbService.UpdateTradeInRequestAsync(req);
+        return Ok(new { id = req.Id });
+    }
+
     [HttpPost("{id}/mark-received")]
     public async Task<IActionResult> MarkReceived(string id)
     {

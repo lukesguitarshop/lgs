@@ -234,6 +234,8 @@ public static class TradeInRules
         req.Shipping.LabelUrl != null && (!NeedsCustomsForms(req) || req.Shipping.CustomsUrl != null);
 
     public static bool CanReceive(TradeInRequest req) => req.Status == TradeInStatus.Accepted;
+    /// <summary>Marked received by mistake: it can go back to accepted until it's inspected.</summary>
+    public static bool CanUndoReceive(TradeInRequest req) => req.Status == TradeInStatus.Received;
     public static bool CanInspect(TradeInRequest req) => req.Status == TradeInStatus.Received;
     public static bool CanComplete(TradeInRequest req) => req.Status == TradeInStatus.Inspected;
 

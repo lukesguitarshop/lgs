@@ -11,7 +11,7 @@ import { useToast } from '@/components/ui/toast';
 import { ImageLightbox } from '@/components/ImageLightbox';
 import {
   getAdminTradeIn, adminCreateTradeInOffer, adminUploadTradeInLabel,
-  adminUploadTradeInCustoms, adminRemoveTradeInCustoms,
+  adminUploadTradeInCustoms, adminRemoveTradeInCustoms, adminUndoTradeInReceived,
   adminResendTradeInLabelEmail, adminRemoveTradeInLabel, adminMarkTradeInReceived,adminMarkTradeInInspected, adminCompleteTradeIn,
   adminMarkTradeInPaid, adminCancelTradeIn, adminRejectTradeIn,
 } from '@/lib/api';
@@ -310,6 +310,17 @@ export default function AdminTradeInDetail({ params }: { params: Promise<{ id: s
               <>
                 <input type="text" value={inspectionNotes} onChange={e => setInspectionNotes(e.target.value)} placeholder="Inspection notes (optional)" className="border border-gray-300 rounded px-2 py-1 flex-1 bg-[#FFFFF3]" />
                 <Button onClick={() => wrap(async () => { await adminMarkTradeInInspected(id, inspectionNotes); setInspectionNotes(''); })} disabled={busy} variant="outline">Mark Inspected</Button>
+                <Button
+                  onClick={() => {
+                    if (!window.confirm('Undo received? The trade-in goes back to accepted. The "we got your guitar" email was already sent and can\'t be recalled.')) return;
+                    wrap(async () => { await adminUndoTradeInReceived(id); showToast('Back to accepted', 'success'); });
+                  }}
+                  disabled={busy}
+                  variant="outline"
+                  className="text-red-700 border-red-300"
+                >
+                  Undo received
+                </Button>
               </>
             )}
             {data.status === 'inspected' && <Button onClick={() => wrap(async () => { await adminCompleteTradeIn(id); })} disabled={busy} className="bg-green-700 text-white hover:bg-green-800">Complete</Button>}

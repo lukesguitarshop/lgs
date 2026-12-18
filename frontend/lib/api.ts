@@ -572,6 +572,10 @@ export async function adminResendTradeInLabelEmail(id: string): Promise<{ sentTo
   return api.authPost<{ sentTo: string }>(`/admin/trade-ins/${id}/label-email`);
 }
 
+export async function adminUndoTradeInReceived(id: string): Promise<void> {
+  await api.authPost(`/admin/trade-ins/${id}/undo-received`);
+}
+
 export async function adminMarkTradeInReceived(id: string): Promise<void> {
   await api.authPost(`/admin/trade-ins/${id}/mark-received`);
 }
