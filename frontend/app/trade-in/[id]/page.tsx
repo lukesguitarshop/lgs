@@ -201,7 +201,7 @@ export default function TradeInDetailPage({ params }: { params: Promise<{ id: st
             <a href={data.shipping.labelUrl} target="_blank" rel="noopener" className="inline-flex items-center bg-primary text-primary-foreground px-6 py-3 font-semibold">
               <Download className="h-4 w-4 mr-2" />Download prepaid label (PDF)
             </a>
-          ) : returnAddress ? (
+          ) : data.shipping?.customsUrl ? null : returnAddress ? (
             <p className="text-background/80">I&apos;ll upload your prepaid label within 1 business day. Check back shortly.</p>
           ) : (
             <div className="space-y-3">
@@ -213,6 +213,22 @@ export default function TradeInDetailPage({ params }: { params: Promise<{ id: st
               </Button>
             </div>
           )}
+          {data.shipping?.customsUrl ? (
+            <div className="space-y-2">
+              <a href={data.shipping.customsUrl} target="_blank" rel="noopener" className="inline-flex items-center bg-primary text-primary-foreground px-6 py-3 font-semibold">
+                <Download className="h-4 w-4 mr-2" />Download customs forms (PDF)
+              </a>
+              <p className="text-sm text-background/80">
+                {data.shipping.labelUrl
+                  ? 'Print these and hand them to the carrier with the box. They’re already filled out.'
+                  : 'Your prepaid label is on its way too. Please wait for it before shipping.'}
+              </p>
+            </div>
+          ) : data.shipping?.needsCustomsForms && data.shipping.labelUrl ? (
+            <p className="text-sm text-background/80">
+              Your customs forms are still on the way. Please wait for them before shipping.
+            </p>
+          ) : null}
           {returnAddress && (
             <div className="bg-background p-4 text-foreground">
               <div className="mb-1 flex items-center justify-between gap-3">

@@ -128,6 +128,16 @@ public class TradeInShipping
     [BsonDateTimeOptions(Kind = DateTimeKind.Utc)]
     public DateTime? LabelUploadedAt { get; set; }
 
+    /// <summary>Customs forms the customer prints and attaches, for a guitar shipping in from outside the US.</summary>
+    [BsonElement("customs_url")]
+    [BsonIgnoreIfNull]
+    public string? CustomsUrl { get; set; }
+
+    [BsonElement("customs_uploaded_at")]
+    [BsonIgnoreIfNull]
+    [BsonDateTimeOptions(Kind = DateTimeKind.Utc)]
+    public DateTime? CustomsUploadedAt { get; set; }
+
     [BsonElement("received_at")]
     [BsonIgnoreIfNull]
     [BsonDateTimeOptions(Kind = DateTimeKind.Utc)]
@@ -211,6 +221,18 @@ public static class TradeInRules
         req.Status == TradeInStatus.Accepted && req.Shipping.LabelUrl == null;
 
     public static bool CanUploadLabel(TradeInRequest req) => req.Status == TradeInStatus.Accepted;
+
+    /// <summary>
+    /// A guitar shipping in from outside the US needs customs forms with its label.
+    /// A country that can't be read counts as the US, so a typo never holds up the label email.
+    /// </summary>
+    public static bool NeedsCustomsForms(TradeInRequest req) =>
+        GuitarDb.API.Services.CountryCodes.TryResolve(req.Shipping.ReturnAddress?.Country, out var code) && code != "US";
+
+    /// <summary>The label is all a US customer needs; anyone else needs the customs forms too.</summary>
+    public static bool ShippingPaperworkReady(TradeInRequest req) =>
+        req.Shipping.LabelUrl != null && (!NeedsCustomsForms(req) || req.Shipping.CustomsUrl != null);
+
     public static bool CanReceive(TradeInRequest req) => req.Status == TradeInStatus.Accepted;
     public static bool CanInspect(TradeInRequest req) => req.Status == TradeInStatus.Received;
     public static bool CanComplete(TradeInRequest req) => req.Status == TradeInStatus.Inspected;

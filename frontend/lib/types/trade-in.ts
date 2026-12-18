@@ -30,6 +30,9 @@ export interface TradeInShipping {
   returnAddress?: TradeInAddress | null;
   canEditReturnAddress?: boolean;
   labelUrl?: string | null;
+  /** True when the guitar ships in from outside the US. */
+  needsCustomsForms?: boolean;
+  customsUrl?: string | null;
   receivedAt?: string | null;
   inspectedAt?: string | null;
 }

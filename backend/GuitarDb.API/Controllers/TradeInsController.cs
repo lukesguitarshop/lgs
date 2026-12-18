@@ -321,6 +321,8 @@ public class TradeInsController : ControllerBase
                 ReturnAddress = TradeInAddressDto.From(req.Shipping.ReturnAddress),
                 CanEditReturnAddress = TradeInRules.CanSetReturnAddress(req),
                 LabelUrl = req.Shipping.LabelUrl,
+                NeedsCustomsForms = TradeInRules.NeedsCustomsForms(req),
+                CustomsUrl = req.Shipping.CustomsUrl,
                 ReceivedAt = req.Shipping.ReceivedAt,
                 InspectedAt = req.Shipping.InspectedAt
             },

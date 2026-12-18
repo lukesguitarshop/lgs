@@ -104,6 +104,8 @@ public class AdminTradeInsController : ControllerBase
                 ReturnAddress = TradeInAddressDto.From(req.Shipping.ReturnAddress),
                 CanEditReturnAddress = TradeInRules.CanSetReturnAddress(req),
                 LabelUrl = req.Shipping.LabelUrl,
+                NeedsCustomsForms = TradeInRules.NeedsCustomsForms(req),
+                CustomsUrl = req.Shipping.CustomsUrl,
                 ReceivedAt = req.Shipping.ReceivedAt,
                 InspectedAt = req.Shipping.InspectedAt
             },
@@ -218,8 +220,52 @@ public class AdminTradeInsController : ControllerBase
         req.Shipping.LabelUploadedAt = DateTime.UtcNow;
         await _mongoDbService.UpdateTradeInRequestAsync(req);
 
-        _ = _emailService.SendTradeInLabelReadyAsync(req.Email, req.Id!, req.Brand, req.Model);
+        // Outside the US the email waits for the customs forms, so nobody ships without them.
+        if (TradeInRules.ShippingPaperworkReady(req))
+            _ = _emailService.SendTradeInLabelReadyAsync(req.Email, req.Id!, req.Brand, req.Model, req.Shipping.CustomsUrl != null);
         return Ok(new { labelUrl = req.Shipping.LabelUrl });
+    }
+
+    /// <summary>The customs forms that go on the box with the label, for a guitar shipping in from outside the US.</summary>
+    [HttpPost("{id}/customs")]
+    [RequestSizeLimit(10 * 1024 * 1024)]
+    [RequestFormLimits(MultipartBodyLengthLimit = 10 * 1024 * 1024)]
+    public async Task<IActionResult> UploadCustoms(string id, IFormFile customs)
+    {
+        var req = await _mongoDbService.GetTradeInRequestByIdAsync(id);
+        if (req == null) return NotFound(new { error = "Not found" });
+        if (!TradeInRules.CanUploadLabel(req)) return Refuse("upload customs forms for", req);
+        if (customs == null || customs.Length == 0) return BadRequest(new { error = "Customs forms file required" });
+        if (customs.ContentType != "application/pdf") return BadRequest(new { error = "Customs forms must be a PDF" });
+        if (customs.Length > 10 * 1024 * 1024) return BadRequest(new { error = "Customs forms must be under 10MB" });
+
+        await _fileStorage.DeletePrefixAsync(CustomsPrefix(req));
+        var key = $"{CustomsPrefix(req)}-{DateTime.UtcNow.Ticks}.pdf";
+        using var stream = customs.OpenReadStream();
+        req.Shipping.CustomsUrl = await _fileStorage.UploadAsync(key, stream, customs.ContentType);
+        req.Shipping.CustomsUploadedAt = DateTime.UtcNow;
+        await _mongoDbService.UpdateTradeInRequestAsync(req);
+
+        if (req.Shipping.LabelUrl != null)
+            _ = _emailService.SendTradeInLabelReadyAsync(req.Email, req.Id!, req.Brand, req.Model, true);
+        return Ok(new { customsUrl = req.Shipping.CustomsUrl });
+    }
+
+    private static string CustomsPrefix(TradeInRequest req) => $"trade-ins/{req.Id}/customs";
+
+    [HttpDelete("{id}/customs")]
+    public async Task<IActionResult> RemoveCustoms(string id)
+    {
+        var req = await _mongoDbService.GetTradeInRequestByIdAsync(id);
+        if (req == null) return NotFound(new { error = "Not found" });
+        if (!TradeInRules.CanUploadLabel(req)) return Refuse("remove the customs forms for", req);
+        if (req.Shipping.CustomsUrl == null) return BadRequest(new { error = "No customs forms have been uploaded yet" });
+
+        req.Shipping.CustomsUrl = null;
+        req.Shipping.CustomsUploadedAt = null;
+        await _mongoDbService.UpdateTradeInRequestAsync(req);
+        await _fileStorage.DeletePrefixAsync(CustomsPrefix(req));
+        return Ok(new { id = req.Id });
     }
 
     /// <summary>Covers both the old fixed "label.pdf" key and the per-upload "label-{ticks}.pdf" keys.</summary>
@@ -250,7 +296,7 @@ public class AdminTradeInsController : ControllerBase
         if (req.Shipping.LabelUrl == null) return BadRequest(new { error = "No label has been uploaded yet" });
         if (req.Status != TradeInStatus.Accepted) return Refuse("email the label for", req);
 
-        await _emailService.SendTradeInLabelReadyAsync(req.Email, req.Id!, req.Brand, req.Model);
+        await _emailService.SendTradeInLabelReadyAsync(req.Email, req.Id!, req.Brand, req.Model, req.Shipping.CustomsUrl != null);
         return Ok(new { id = req.Id, sentTo = req.Email });
     }
 

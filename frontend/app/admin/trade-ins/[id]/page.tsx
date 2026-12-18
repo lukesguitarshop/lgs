@@ -11,6 +11,7 @@ import { useToast } from '@/components/ui/toast';
 import { ImageLightbox } from '@/components/ImageLightbox';
 import {
   getAdminTradeIn, adminCreateTradeInOffer, adminUploadTradeInLabel,
+  adminUploadTradeInCustoms, adminRemoveTradeInCustoms,
   adminResendTradeInLabelEmail, adminRemoveTradeInLabel, adminMarkTradeInReceived,adminMarkTradeInInspected, adminCompleteTradeIn,
   adminMarkTradeInPaid, adminCancelTradeIn, adminRejectTradeIn,
 } from '@/lib/api';
@@ -70,6 +71,11 @@ export default function AdminTradeInDetail({ params }: { params: Promise<{ id: s
   const handleLabelUpload = (file: File | null) => {
     if (!file) return;
     wrap(async () => { await adminUploadTradeInLabel(id, file); showToast('Label uploaded', 'success'); });
+  };
+
+  const handleCustomsUpload = (file: File | null) => {
+    if (!file) return;
+    wrap(async () => { await adminUploadTradeInCustoms(id, file); showToast('Customs forms uploaded', 'success'); });
   };
 
   const handleDecline = async () => {
@@ -269,6 +275,34 @@ export default function AdminTradeInDetail({ params }: { params: Promise<{ id: s
               <Upload className="h-4 w-4" />Upload label PDF
               <input type="file" accept="application/pdf" className="hidden" onChange={e => handleLabelUpload(e.target.files?.[0] ?? null)} />
             </label>
+          ) : null}
+          {/* Customs forms — only for a guitar shipping in from outside the US */}
+          {data.shipping?.customsUrl ? (
+            <p className="text-sm mb-2">Customs forms: <a href={data.shipping.customsUrl} target="_blank" rel="noopener" className="text-[#6E0114] underline inline-flex items-center">View PDF <ExternalLink className="h-3 w-3 ml-1" /></a>
+              {data.status === 'accepted' && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    if (!window.confirm('Remove these customs forms? The customer loses the download until you upload new ones.')) return;
+                    wrap(async () => { await adminRemoveTradeInCustoms(id); showToast('Customs forms removed', 'success'); });
+                  }}
+                  className="ml-3 inline-flex items-center text-[#6E0114] underline disabled:opacity-50"
+                >
+                  <X className="h-3 w-3 mr-1" />Remove customs forms
+                </button>
+              )}
+            </p>
+          ) : data.status === 'accepted' && data.shipping?.needsCustomsForms ? (
+            <div className="mb-3">
+              <label className="inline-flex items-center gap-2 cursor-pointer text-sm border border-dashed rounded p-3">
+                <Upload className="h-4 w-4" />Upload customs forms PDF
+                <input type="file" accept="application/pdf" className="hidden" onChange={e => handleCustomsUpload(e.target.files?.[0] ?? null)} />
+              </label>
+              <p className="mt-1 text-xs text-gray-600">
+                Shipping from {data.shipping.returnAddress?.country}. The customer gets the &quot;label is ready&quot; email once both the label and the customs forms are up.
+              </p>
+            </div>
           ) : null}
           <div className="flex flex-wrap gap-2">
             {data.status === 'accepted' && <Button onClick={() => wrap(async () => { await adminMarkTradeInReceived(id); })} disabled={busy} variant="outline">Mark Received</Button>}

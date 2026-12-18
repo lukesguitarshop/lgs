@@ -1015,17 +1015,24 @@ public class EmailService
         await SendEmailAsync(toEmail, subject, body);
     }
 
-    public async Task SendTradeInLabelReadyAsync(string toEmail, string requestId, string brand, string model)
+    public async Task SendTradeInLabelReadyAsync(string toEmail, string requestId, string brand, string model, bool hasCustomsForms = false)
     {
         if (!_isEnabled || string.IsNullOrEmpty(toEmail)) return;
         var guitar = E($"{brand} {model}");
         var subject = "Your prepaid shipping label is ready";
+        var intro = hasCustomsForms
+            ? $"The prepaid shipping label and customs forms for your <strong>{guitar}</strong> are on your trade-in page. Download both there, along with the packing checklist."
+            : $"The prepaid shipping label for your <strong>{guitar}</strong> is on your trade-in page. Download it there, along with the packing checklist.";
+        var print = hasCustomsForms ? "Print the label and the customs forms, and pack" : "Print the label and pack";
+        var attach = hasCustomsForms
+            ? "Tape the label to the box, hand the customs forms to the carrier with it, and drop it off at the carrier shown on the label."
+            : "Tape the label to the box and drop it off at the carrier shown on it.";
         var body = $@"
 <h2>Your label is ready</h2>
-<p>The prepaid shipping label for your <strong>{guitar}</strong> is on your trade-in page. Download it there, along with the packing checklist.</p>
+<p>{intro}</p>
 <ol>
-    <li>Print the label and pack the guitar securely (case + box, plenty of padding).</li>
-    <li>Tape the label to the box and drop it off at the carrier shown on it.</li>
+    <li>{print} the guitar securely (case + box, plenty of padding).</li>
+    <li>{attach}</li>
     <li>We'll email you when it arrives.</li>
 </ol>
 <p><a href=""{E($"{_frontendUrl}/trade-in/{requestId}")}"" style=""{ButtonStyle}"">Get your label</a></p>";

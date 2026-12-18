@@ -535,13 +535,14 @@ export async function adminCreateTradeInOffer(id: string, cashOffer: number, sto
   return api.authPost(`/admin/trade-ins/${id}/offer`, { cashOffer, storeCreditOffer, expirationDays });
 }
 
-export async function adminUploadTradeInLabel(id: string, file: File): Promise<{ labelUrl: string }> {
+/** Posts one shipping PDF for a trade-in: the prepaid label, or the customs forms that go with it. */
+async function uploadTradeInPdf<T>(id: string, kind: 'label' | 'customs', file: File): Promise<T> {
   const token = getToken();
   const headers: Record<string, string> = {};
   if (token) headers.Authorization = `Bearer ${token}`;
   const fd = new FormData();
-  fd.append('label', file);
-  const response = await fetch(`${API_BASE_URL}/admin/trade-ins/${id}/label`, {
+  fd.append(kind, file);
+  const response = await fetch(`${API_BASE_URL}/admin/trade-ins/${id}/${kind}`, {
     method: 'POST', body: fd, headers,
   });
   if (!response.ok) {
@@ -549,6 +550,18 @@ export async function adminUploadTradeInLabel(id: string, file: File): Promise<{
     throw new ApiError(errBody.error || 'Upload failed', response.status);
   }
   return response.json();
+}
+
+export async function adminUploadTradeInLabel(id: string, file: File): Promise<{ labelUrl: string }> {
+  return uploadTradeInPdf(id, 'label', file);
+}
+
+export async function adminUploadTradeInCustoms(id: string, file: File): Promise<{ customsUrl: string }> {
+  return uploadTradeInPdf(id, 'customs', file);
+}
+
+export async function adminRemoveTradeInCustoms(id: string): Promise<void> {
+  await api.authDelete(`/admin/trade-ins/${id}/customs`);
 }
 
 export async function adminRemoveTradeInLabel(id: string): Promise<void> {

@@ -72,6 +72,9 @@ public class TradeInShippingDto
     public TradeInAddressDto? ReturnAddress { get; set; }
     public bool CanEditReturnAddress { get; set; }
     public string? LabelUrl { get; set; }
+    /// <summary>True when the guitar ships in from outside the US.</summary>
+    public bool NeedsCustomsForms { get; set; }
+    public string? CustomsUrl { get; set; }
     public DateTime? ReceivedAt { get; set; }
     public DateTime? InspectedAt { get; set; }
 }
