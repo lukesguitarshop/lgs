@@ -473,6 +473,56 @@ public class MessagesController : ControllerBase
     }
 
     /// <summary>
+    /// Admin only: remove one of the admin's own text messages for good.
+    /// Silent by design - nothing is left in the thread for either side, and the
+    /// inbox preview falls back to the message before it.
+    /// </summary>
+    [HttpDelete("{messageId}")]
+    public async Task<IActionResult> DeleteMessage(string messageId)
+    {
+        var userId = GetUserId();
+        if (userId == null) return Unauthorized(new { error = "Invalid token" });
+
+        var user = await _mongoDbService.GetUserByIdAsync(userId);
+        if (user == null || !user.IsAdmin) return Forbid();
+
+        // Anything that isn't a real id would throw inside the driver.
+        if (!MongoDB.Bson.ObjectId.TryParse(messageId, out _))
+            return NotFound(new { error = "Message not found" });
+
+        var message = await _mongoDbService.GetMessageByIdAsync(messageId);
+        if (message == null)
+            return NotFound(new { error = "Message not found" });
+
+        if (message.SenderId != userId)
+            return Forbid();
+
+        // Offers and their accept / decline / expire notes carry the state of the deal.
+        if (message.Type != "text")
+            return BadRequest(new { error = "Only text messages can be deleted" });
+
+        await _mongoDbService.DeleteMessageAsync(message);
+
+        // The pictures go too. A failure here leaves a file nobody links to, so it is
+        // logged rather than reported.
+        foreach (var url in message.ImageUrls ?? new List<string>())
+        {
+            try
+            {
+                var fileName = Path.GetFileName(new Uri(url).AbsolutePath);
+                if (!string.IsNullOrEmpty(fileName))
+                    await _fileStorage.DeleteAsync($"messages/{fileName}");
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to delete an image of deleted message {MessageId}", messageId);
+            }
+        }
+
+        return Ok(new { success = true });
+    }
+
+    /// <summary>
     /// Get unread message count
     /// </summary>
     [HttpGet("unread-count")]

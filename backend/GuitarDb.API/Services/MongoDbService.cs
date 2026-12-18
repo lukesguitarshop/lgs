@@ -2115,6 +2115,46 @@ public class MongoDbService
         }
     }
 
+    /// <summary>
+    /// Removes a message for good. If it was the newest in its conversation, the inbox
+    /// preview and its time fall back to the message before it, so the conversation
+    /// sorts and reads as if the deleted one was never sent.
+    /// </summary>
+    public async Task DeleteMessageAsync(Message message)
+    {
+        var inConversation = Builders<Message>.Filter.Eq(m => m.ConversationId, message.ConversationId);
+
+        var newestBefore = await _messagesCollection.Find(inConversation)
+            .SortByDescending(m => m.CreatedAt)
+            .ThenByDescending(m => m.Id)
+            .Limit(1)
+            .FirstOrDefaultAsync();
+
+        await _messagesCollection.DeleteOneAsync(Builders<Message>.Filter.Eq(m => m.Id, message.Id));
+
+        if (newestBefore?.Id != message.Id) return;
+
+        var newest = await _messagesCollection.Find(inConversation)
+            .SortByDescending(m => m.CreatedAt)
+            .ThenByDescending(m => m.Id)
+            .Limit(1)
+            .FirstOrDefaultAsync();
+
+        string? preview = null;
+        if (newest != null)
+        {
+            preview = !string.IsNullOrEmpty(newest.MessageText)
+                ? (newest.MessageText.Length > 50 ? newest.MessageText.Substring(0, 47) + "..." : newest.MessageText)
+                : (newest.ImageUrls?.Count > 0 ? $"[{newest.ImageUrls.Count} image(s)]" : "");
+        }
+
+        await _conversationsCollection.UpdateOneAsync(
+            Builders<Conversation>.Filter.Eq(c => c.Id, message.ConversationId),
+            Builders<Conversation>.Update
+                .Set(c => c.LastMessage, preview)
+                .Set(c => c.LastMessageAt, newest?.CreatedAt));
+    }
+
     public async Task<bool> MarkMessageAsReadAsync(string messageId)
     {
         var filter = Builders<Message>.Filter.Eq(m => m.Id, messageId);

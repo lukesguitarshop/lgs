@@ -7,7 +7,7 @@ import { useParams, useSearchParams } from 'next/navigation';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { StateBlock } from '@/components/ui/state-block';
 import { Button } from '@/components/ui/button';
-import { ArrowLeft, Loader2, MessageSquare, Send, User, Tag, Paperclip, X, Check, CheckCheck, Copy, Pencil } from 'lucide-react';
+import { ArrowLeft, Loader2, MessageSquare, Send, User, Tag, Paperclip, X, Check, CheckCheck, Copy, Pencil, Trash2 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { api } from '@/lib/api';
 import { getAuthHeaders } from '@/lib/auth';
@@ -337,6 +337,18 @@ function ConversationPageContent() {
     }
   };
 
+  // Admin only: remove one of my own messages for good. It simply disappears from the
+  // thread, for the customer too on their next refresh.
+  const handleDeleteMessage = async (messageId: string) => {
+    setError(null);
+    try {
+      await api.authDelete(`/messages/${messageId}`);
+      setMessages(prev => prev.filter(m => m.id !== messageId));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete message');
+    }
+  };
+
   // Admin only: copy the whole chat as `Me: "..."` / `Customer: "..."` lines.
   const handleCopyChat = async () => {
     try {
@@ -568,6 +580,7 @@ function ConversationPageContent() {
                           isActioning={isActioning}
                           onImageClick={setLightboxUrl}
                           onEdit={isAdmin ? handleEditMessage : undefined}
+                          onDelete={isAdmin ? handleDeleteMessage : undefined}
                         />
                       </div>
                     );
@@ -814,6 +827,7 @@ interface MessageBubbleProps {
   isActioning?: boolean;
   onImageClick?: (url: string) => void;
   onEdit?: (messageId: string, text: string) => Promise<void>;
+  onDelete?: (messageId: string) => Promise<void>;
 }
 
 function formatPrice(amount: number): string {
@@ -824,10 +838,23 @@ function formatPrice(amount: number): string {
   }).format(amount);
 }
 
-function MessageBubble({ message, isMyTurn, isActiveOffer, wasCountered, pendingActionBy, onAccept, onDecline, onCounter, isActioning, onImageClick, onEdit }: MessageBubbleProps) {
+function MessageBubble({ message, isMyTurn, isActiveOffer, wasCountered, pendingActionBy, onAccept, onDecline, onCounter, isActioning, onImageClick, onEdit, onDelete }: MessageBubbleProps) {
   const [editText, setEditText] = useState<string | null>(null);
   const [isSavingEdit, setIsSavingEdit] = useState(false);
   const canEdit = !!onEdit && message.isMine && message.type === 'text';
+  const canDelete = !!onDelete && message.isMine && message.type === 'text';
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const deleteMessage = async () => {
+    if (!onDelete || isDeleting) return;
+    if (!confirm('Delete this message for good? It disappears for the customer too, and cannot be undone.')) return;
+    setIsDeleting(true);
+    try {
+      await onDelete(message.id);
+    } finally {
+      setIsDeleting(false);
+    }
+  };
 
   const saveEdit = async () => {
     const text = editText?.trim();
@@ -1027,6 +1054,18 @@ function MessageBubble({ message, isMyTurn, isActiveOffer, wasCountered, pending
               aria-label="Edit message"
             >
               <Pencil className="h-3 w-3" />
+            </button>
+          )}
+          {canDelete && editText === null && (
+            <button
+              type="button"
+              onClick={deleteMessage}
+              disabled={isDeleting}
+              className="mr-1 opacity-70 hover:opacity-100 disabled:opacity-40"
+              title="Delete message"
+              aria-label="Delete message"
+            >
+              <Trash2 className="h-3 w-3" />
             </button>
           )}
           <span>{formatTime(message.createdAt)}</span>
