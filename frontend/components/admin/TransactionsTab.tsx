@@ -219,6 +219,7 @@ export default function TransactionsTab() {
   // Sorting & pagination state
   const [sortColumn, setSortColumn] = useState<string>('date');
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('desc');
+  const [forSaleFirst, setForSaleFirst] = useState(true);
   const [currentPage, setCurrentPage] = useState(1);
   const PAGE_SIZE = 50;
 
@@ -253,6 +254,12 @@ export default function TransactionsTab() {
 
   const sortedTransactions = useMemo(() => {
     const sorted = [...filteredTransactions].sort((a, b) => {
+      // Keep unsold guitars above sold/traded ones; the column sort applies within each group
+      if (forSaleFirst) {
+        const aForSale = a.transactionType === 'for_sale';
+        const bForSale = b.transactionType === 'for_sale';
+        if (aForSale !== bForSale) return aForSale ? -1 : 1;
+      }
       let aVal: any, bVal: any;
       switch (sortColumn) {
         case 'date': aVal = a.date; bVal = b.date; break;
@@ -270,7 +277,7 @@ export default function TransactionsTab() {
       return 0;
     });
     return sorted;
-  }, [filteredTransactions, sortColumn, sortDirection]);
+  }, [filteredTransactions, sortColumn, sortDirection, forSaleFirst]);
 
   const totalPages = Math.ceil(sortedTransactions.length / PAGE_SIZE);
   const paginatedTransactions = sortedTransactions.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
@@ -765,6 +772,15 @@ export default function TransactionsTab() {
             ))}
           </SelectContent>
         </Select>
+        <Button
+          variant={forSaleFirst ? 'default' : 'outline'}
+          size="sm"
+          aria-pressed={forSaleFirst}
+          onClick={() => { setForSaleFirst(prev => !prev); setCurrentPage(1); }}
+          className={`text-xs h-11 sm:h-9 ${forSaleFirst ? 'bg-[#6E0114] hover:bg-[#580110] text-[#FFFFF3]' : ''}`}
+        >
+          For Sale First
+        </Button>
         {(filterType !== 'all' || filterPlatform !== 'all' || searchQuery) && (
           <Button
             variant="outline"

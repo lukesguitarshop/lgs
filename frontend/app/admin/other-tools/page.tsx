@@ -76,6 +76,30 @@ Communication
 Questions are welcome before purchase. Message me anytime — I'd rather answer ten questions upfront than deal with a misunderstanding after the sale.`,
   },
   {
+    id: 'offer-reply-first-guitar',
+    title: 'Offer Reply — With $100 First-Guitar Discount',
+    description: 'Reply to a Reverb offer from a buyer who is new to the site. Fill in the bracketed prices.',
+    text: `Hey, thanks for the offer!
+
+If you buy through lukesguitarshop.com, there's no sales tax and shipping is free. New customers also get $100 off their first guitar. This one is listed at $[LIST PRICE], so your total out the door would be $[FINAL PRICE]. Once you factor in the sales tax Reverb adds, that lands very close to your offer.
+
+Just create an account and add the guitar to your cart, and the $100 off applies automatically. Then check out as normal with a credit or debit card (through Stripe) or with PayPal.
+
+Otherwise, the best I can do on Reverb is $[REVERB PRICE]. Let's make a deal!`,
+  },
+  {
+    id: 'offer-reply-no-discount',
+    title: 'Offer Reply — No Discount',
+    description: 'Reply to a Reverb offer when the $100 first-guitar discount does not apply. Fill in the bracketed prices.',
+    text: `Hey, thanks for the offer!
+
+If you buy through lukesguitarshop.com, there's no sales tax and shipping is free. This guitar is listed at $[LIST PRICE], and that's your total out the door. Once you factor in the sales tax Reverb adds, that lands very close to your offer.
+
+Just create an account, add the guitar to your cart, and check out as normal with a credit or debit card (through Stripe) or with PayPal.
+
+Otherwise, the best I can do on Reverb is $[REVERB PRICE]. Let's make a deal!`,
+  },
+  {
     id: 'ups-dispute',
     title: 'UPS Size Dispute',
     description: 'Dispute text for when UPS mis-measures a package.',
