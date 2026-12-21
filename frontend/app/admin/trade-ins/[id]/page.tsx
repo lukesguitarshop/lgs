@@ -22,6 +22,47 @@ function formatPrice(n: number) {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n);
 }
 
+/** The trade-in as plain text, for pasting into an AI chat. Leaves out the customer's contact details. */
+function tradeInAsText(t: AdminTradeInDetail) {
+  const lines = [
+    `Guitar trade-in request: ${t.brand} ${t.model}`,
+    `Condition (as described by the customer): ${t.condition}`,
+    `Status: ${t.status}`,
+    `Submitted: ${new Date(t.createdAt).toLocaleDateString()}`,
+    '',
+    `Notes from the customer: ${t.notes?.trim() || '(none)'}`,
+  ];
+  if (t.inspectionNotes) lines.push(`Inspection notes: ${t.inspectionNotes}`);
+  if (t.allOffers.length > 0) {
+    lines.push('', 'Offers sent:');
+    t.allOffers.forEach((o, i) => {
+      const outcome = o.acceptedType ? `accepted as ${o.acceptedType}`
+        : o.declinedAt ? 'declined'
+        : o.isExpired ? 'expired'
+        : 'pending';
+      lines.push(`${i + 1}. Cash ${formatPrice(o.cashOffer)} / store credit ${formatPrice(o.storeCreditOffer)} (${outcome})`);
+    });
+  }
+  lines.push('', `Photos (${t.photos.length}):`);
+  t.photos.forEach((p, i) => lines.push(`${i + 1}. ${p.url}`));
+  return lines.join('\n');
+}
+
+/** A photo as a PNG (the only image type the clipboard takes), scaled down so it pastes quickly. */
+async function photoAsPng(url: string): Promise<Blob> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Photo fetch failed (${res.status})`);
+  const bitmap = await createImageBitmap(await res.blob());
+  const scale = Math.min(1, 2048 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  return new Promise((resolve, reject) =>
+    canvas.toBlob(b => (b ? resolve(b) : reject(new Error('Could not convert photo'))), 'image/png'));
+}
+
 export default function AdminTradeInDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const router = useRouter();
@@ -92,6 +133,29 @@ export default function AdminTradeInDetail({ params }: { params: Promise<{ id: s
 
   const canDecline = data.status === 'submitted' && data.allOffers.length === 0;
 
+  const copyTradeIn = () => {
+    navigator.clipboard.writeText(tradeInAsText(data)).then(
+      () => showToast('Trade-in copied', 'success'),
+      () => showToast('Could not copy', 'error'),
+    );
+  };
+
+  const copyPhoto = async (url: string, n: number) => {
+    try {
+      // The blob is handed over as a promise so the clipboard write still counts as part of the click.
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': photoAsPng(url) })]);
+      showToast(`Photo ${n} copied`, 'success');
+    } catch {
+      // The photo itself couldn't be read (or this browser can't copy images): fall back to its link.
+      try {
+        await navigator.clipboard.writeText(url);
+        showToast(`Couldn't copy the image — copied photo ${n}'s link instead`, 'error');
+      } catch {
+        showToast('Could not copy photo', 'error');
+      }
+    }
+  };
+
   return (
     <div className="max-w-4xl lg:max-w-6xl xl:max-w-7xl mx-auto">
       <div className="mb-6">
@@ -102,7 +166,12 @@ export default function AdminTradeInDetail({ params }: { params: Promise<{ id: s
       </div>
 
       <div className="mb-6">
-        <h1 className="text-3xl font-bold text-[#020E1C]">{data.brand} {data.model}</h1>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <h1 className="text-3xl font-bold text-[#020E1C]">{data.brand} {data.model}</h1>
+          <Button onClick={copyTradeIn} variant="outline">
+            <Copy className="h-4 w-4 mr-2" />Copy trade-in
+          </Button>
+        </div>
         <p className="text-gray-600">
           {data.condition} ·{' '}
           <Link href={`/admin/user/${data.userId}`} className="text-[#6E0114] underline underline-offset-2 break-all" title="Open customer account">
@@ -114,14 +183,22 @@ export default function AdminTradeInDetail({ params }: { params: Promise<{ id: s
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
         {data.photos.map((p, i) => (
-          <button
-            key={i}
-            type="button"
-            onClick={() => setLightboxIndex(i)}
-            className="relative aspect-square rounded overflow-hidden bg-gray-100 block cursor-pointer hover:opacity-90 transition-opacity"
-          >
-            <Image src={p.url} alt={`photo ${i + 1}`} fill sizes="200px" className="object-cover" />
-          </button>
+          <div key={i}>
+            <button
+              type="button"
+              onClick={() => setLightboxIndex(i)}
+              className="relative aspect-square w-full rounded overflow-hidden bg-gray-100 block cursor-pointer hover:opacity-90 transition-opacity"
+            >
+              <Image src={p.url} alt={`photo ${i + 1}`} fill sizes="200px" className="object-cover" />
+            </button>
+            <button
+              type="button"
+              onClick={() => copyPhoto(p.url, i + 1)}
+              className="mt-1 inline-flex items-center text-sm text-[#6E0114] hover:underline"
+            >
+              <Copy className="h-3.5 w-3.5 mr-1" />Copy photo
+            </button>
+          </div>
         ))}
       </div>
 
