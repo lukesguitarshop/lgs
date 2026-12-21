@@ -152,9 +152,10 @@ public class CheckoutController : ControllerBase
 
     /// <summary>
     /// Works out what a typed discount code takes off this cart. Returns neither a
-    /// discount nor an error when no code was typed. A guitar the buyer holds a
-    /// reservation on (accepted offer, hold, deposit) already has agreed terms, so the
-    /// code only counts the guitars being bought at their listing price.
+    /// discount nor an error when no code was typed. A guitar the buyer has a deal on
+    /// (accepted offer, lower agreed price, deposit) already has agreed terms, so the
+    /// code only counts the guitars being bought at their listing price, which includes
+    /// one simply held for them at that price.
     /// </summary>
     private async Task<(AppliedDiscount? Discount, string? Error)> ResolveDiscountAsync(
         string? typedCode, List<MyListing> listings, Dictionary<string, decimal> chargeAmounts, string? userId)
@@ -180,7 +181,7 @@ public class CheckoutController : ControllerBase
             .Where(l =>
             {
                 reservations.TryGetValue(l.Id!, out var reservation);
-                return !ReservationService.IsHeldBy(reservation, userId);
+                return ReservationService.AllowsDiscountCode(l, reservation, userId);
             })
             .Select(l => chargeAmounts.GetValueOrDefault(l.Id!, l.Price));
 

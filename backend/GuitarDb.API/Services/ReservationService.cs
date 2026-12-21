@@ -183,6 +183,24 @@ public class ReservationService
         && !reservation.IsUnassigned
         && reservation.UserId == userId;
 
+    /// <summary>
+    /// Whether a discount code may count this guitar for this user. A guitar nobody
+    /// holds for them is bought at its listing price, so yes. One they hold counts only
+    /// when the hold changed nothing about the money: a plain hold at the listing price
+    /// or more, with no deposit and no trade-in credit. An accepted offer, a lower
+    /// agreed price or a deposit is a deal already struck, and a code does not go on top.
+    /// </summary>
+    public static bool AllowsDiscountCode(MyListing listing, Reservation? reservation, string? userId)
+    {
+        if (!IsHeldBy(reservation, userId)) return true;
+
+        return reservation!.Type == ReservationType.Hold
+            && reservation.AgreedPrice >= listing.Price
+            && !reservation.DepositRequired
+            && reservation.DepositPaidAmount <= 0m
+            && reservation.TradeInCredit <= 0m;
+    }
+
     // ---------------- Cart locking ----------------
 
     /// <summary>
