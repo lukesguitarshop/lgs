@@ -281,15 +281,18 @@ public class ReverbDealFinderClient
 
     /// <summary>
     /// Sends a buyer's offer on a listing from the account the API key belongs to (the key
-    /// needs the write_offers scope). An accepted offer is a commitment to buy. Error is
-    /// Reverb's own message when it turns the offer down, null when the offer went through.
+    /// needs the write_offers scope). An accepted offer is a commitment to buy. The message goes
+    /// to the seller with the offer; a blank one is left out. Error is Reverb's own message
+    /// when it turns the offer down, null when the offer went through.
     /// </summary>
-    public async Task<(bool Sent, int Status, string? Error)> MakeOfferAsync(long listingId, decimal price, string currency, CancellationToken cancellationToken = default)
+    public async Task<(bool Sent, int Status, string? Error)> MakeOfferAsync(long listingId, decimal price, string currency, string? message = null, CancellationToken cancellationToken = default)
     {
-        var body = JsonSerializer.Serialize(new
+        var offer = new Dictionary<string, object>
         {
-            price = new { amount = price.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture), currency }
-        });
+            ["price"] = new { amount = price.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture), currency }
+        };
+        if (!string.IsNullOrWhiteSpace(message)) offer["message"] = message.Trim();
+        var body = JsonSerializer.Serialize(offer);
         using var request = new HttpRequestMessage(HttpMethod.Post, $"{BaseUrl}/listings/{listingId}/offer")
         {
             Content = new StringContent(body, System.Text.Encoding.UTF8, "application/hal+json")

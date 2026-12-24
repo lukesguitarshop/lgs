@@ -13,6 +13,7 @@ import {
   Package,
   Receipt,
   ReceiptText,
+  Settings,
   Shirt,
   Star,
   Tag,
@@ -92,6 +93,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     items: [
       { id: 'deal-finder', label: 'Deal Finder', icon: TrendingDown, href: '/deal-finder', exact: true },
       { id: 'offer-stats', label: 'Offer Stats', icon: Target, href: '/deal-finder/stats' },
+      { id: 'deal-finder-settings', label: 'Deal Finder Settings', icon: Settings, href: '/deal-finder/settings' },
       { id: 'trade-ins', label: 'Trade-Ins', icon: ArrowLeftRight, href: '/admin/trade-ins' },
     ],
   },

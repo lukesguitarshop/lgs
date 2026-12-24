@@ -1453,7 +1453,8 @@ public class AdminController : ControllerBase
         if (request.Price >= buy.Price) return BadRequest(new { error = "The offer has to be under the asking price" });
 
         var price = Math.Round(request.Price, 2);
-        var (sent, status, error) = await reverb.MakeOfferAsync(buy.ReverbListingId, price, buy.Currency, ct);
+        var settings = await _mongoDbService.GetDealFinderSettingsAsync(ct);
+        var (sent, status, error) = await reverb.MakeOfferAsync(buy.ReverbListingId, price, buy.Currency, settings.OfferMessage, ct);
         if (!sent)
         {
             var message = status is 401 or 403
@@ -1467,6 +1468,33 @@ public class AdminController : ControllerBase
         await _mongoDbService.LogDealOfferAsync(DealOffer.From(buy, price, now), ct);
         _logger.LogInformation("Sent a {Price} {Currency} offer on Reverb listing {ListingId}", price, buy.Currency, buy.ReverbListingId);
         return Ok(new { offeredPrice = price, offeredAt = now });
+    }
+
+    public class DealFinderSettingsRequest
+    {
+        /// <summary>Sent with every Reverb offer; blank sends offers without a message.</summary>
+        public string? OfferMessage { get; set; }
+    }
+
+    [HttpGet("deal-finder/settings")]
+    public async Task<IActionResult> GetDealFinderSettings(CancellationToken ct = default)
+    {
+        var settings = await _mongoDbService.GetDealFinderSettingsAsync(ct);
+        return Ok(new { offerMessage = settings.OfferMessage });
+    }
+
+    [HttpPut("deal-finder/settings")]
+    public async Task<IActionResult> SaveDealFinderSettings([FromBody] DealFinderSettingsRequest request, CancellationToken ct = default)
+    {
+        // Missing is a malformed request, not a request to clear the message.
+        if (request.OfferMessage == null) return BadRequest(new { error = "offerMessage is required" });
+
+        var message = request.OfferMessage.Trim();
+        if (message.Length > DealFinderSettings.MaxOfferMessageLength)
+            return BadRequest(new { error = $"Keep the message under {DealFinderSettings.MaxOfferMessageLength} characters" });
+
+        await _mongoDbService.SaveDealFinderSettingsAsync(new DealFinderSettings { OfferMessage = message }, ct);
+        return Ok(new { offerMessage = message });
     }
 
     /// <summary>

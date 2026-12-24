@@ -2774,6 +2774,20 @@ public class MongoDbService
     private IMongoCollection<DealOffer> DealOffers =>
         _potentialBuysCollection.Database.GetCollection<DealOffer>("deal_offers");
 
+    private IMongoCollection<DealFinderSettings> DealFinderSettingsCollection =>
+        _potentialBuysCollection.Database.GetCollection<DealFinderSettings>("deal_finder_settings");
+
+    /// <summary>The deal finder's settings, or the defaults when none have been saved.</summary>
+    public async Task<DealFinderSettings> GetDealFinderSettingsAsync(CancellationToken ct = default) =>
+        await DealFinderSettingsCollection.Find(x => x.Id == DealFinderSettings.SingletonId).FirstOrDefaultAsync(ct)
+        ?? new DealFinderSettings();
+
+    public async Task SaveDealFinderSettingsAsync(DealFinderSettings settings, CancellationToken ct = default)
+    {
+        await DealFinderSettingsCollection.ReplaceOneAsync(
+            x => x.Id == DealFinderSettings.SingletonId, settings, new ReplaceOptions { IsUpsert = true }, ct);
+    }
+
     /// <summary>Listings still on Reverb that nobody has dismissed or bought.</summary>
     private static FilterDefinition<PotentialBuy> ActivePotentialBuyFilter()
     {
