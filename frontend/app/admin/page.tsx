@@ -66,6 +66,11 @@ const AnalyticsTab = dynamic(() => import('@/components/admin/AnalyticsTab').the
   loading: TabSpinner,
 });
 
+const ReverbOrdersTab = dynamic(() => import('@/components/admin/ReverbOrdersTab').then(m => m.ReverbOrdersTab), {
+  ssr: false,
+  loading: TabSpinner,
+});
+
 // Kestrel caps the request line at 8KB; a 24-character id plus a comma keeps this well under.
 const FULL_LISTING_BATCH = 100;
 
@@ -2444,6 +2449,11 @@ export default function AdminPage() {
               />
             )}
           </div>
+        </TabsContent>
+
+        {/* Reverb Orders Tab */}
+        <TabsContent value="reverb-orders">
+          <ReverbOrdersTab />
         </TabsContent>
 
         {/* Users Tab */}

@@ -22,6 +22,7 @@ public class MongoDbService
     private readonly IMongoCollection<PotentialBuy> _potentialBuysCollection;
     private readonly IMongoCollection<SweetwaterPotentialBuy> _sweetwaterPotentialBuysCollection;
     private readonly IMongoCollection<Transaction> _transactionsCollection;
+    private readonly IMongoCollection<BsonDocument> _reverbSalesHandledCollection;
     private readonly IMongoCollection<ExtraExpense> _extraExpensesCollection;
     private readonly IMongoCollection<MonthlySnapshot> _monthlySnapshotsCollection;
     private readonly IMongoCollection<TradeInRequest> _tradeInRequestsCollection;
@@ -68,6 +69,7 @@ public class MongoDbService
         _potentialBuysCollection = database.GetCollection<PotentialBuy>("potential_buys");
         _sweetwaterPotentialBuysCollection = database.GetCollection<SweetwaterPotentialBuy>("sweetwater_potential_buys");
         _transactionsCollection = database.GetCollection<Transaction>("transactions");
+        _reverbSalesHandledCollection = database.GetCollection<BsonDocument>("reverb_sales_handled");
         _extraExpensesCollection = database.GetCollection<ExtraExpense>("extra_expenses");
         _monthlySnapshotsCollection = database.GetCollection<MonthlySnapshot>("monthly_snapshots");
         _tradeInRequestsCollection = database.GetCollection<TradeInRequest>("trade_in_requests");
@@ -3846,6 +3848,58 @@ public class MongoDbService
             if (result.ModifiedCount > 0) filled++;
         }
         return filled;
+    }
+
+    /// <summary>Listings whose Reverb link carries one of these item ids, whatever its slug says now.</summary>
+    public async Task<List<MyListing>> GetMyListingsByReverbItemIdsAsync(IReadOnlyCollection<string> itemIds)
+    {
+        if (itemIds.Count == 0) return new List<MyListing>();
+        var filter = Builders<MyListing>.Filter.Or(itemIds.Select(id =>
+            Builders<MyListing>.Filter.Regex(l => l.ReverbLink, new BsonRegularExpression($"^https://reverb\\.com/item/{id}(-|$)"))));
+        return await _myListingsCollection.Find(filter).ToListAsync();
+    }
+
+    public async Task<bool> IsReverbSaleHandledAsync(string orderNumber) =>
+        await _reverbSalesHandledCollection.Find(Builders<BsonDocument>.Filter.Eq("_id", orderNumber)).AnyAsync();
+
+    /// <summary>Remembers that this Reverb sale's guitar has been taken off the shop.</summary>
+    public async Task MarkReverbSaleHandledAsync(string orderNumber, string listingId) =>
+        await _reverbSalesHandledCollection.ReplaceOneAsync(
+            Builders<BsonDocument>.Filter.Eq("_id", orderNumber),
+            new BsonDocument { { "_id", orderNumber }, { "listing_id", listingId }, { "handled_at", DateTime.UtcNow } },
+            new ReplaceOptions { IsUpsert = true });
+
+    /// <summary>
+    /// Writes a Reverb sale onto its transaction, provided nothing it fills has been filled in
+    /// the meantime. Newly sold or newly paid rows are flagged for the admin,
+    /// who still has the shipping cost to enter. Returns true when it was written.
+    /// </summary>
+    public async Task<bool> ApplyReverbSaleAsync(Transaction txn, string listingId, ReverbSaleFill fill)
+    {
+        var update = Builders<Transaction>.Update
+            .Set(t => t.ReverbOrderNumber, fill.OrderNumber)
+            .Set(t => t.ListingId, listingId)
+            .Set(t => t.UpdatedAt, DateTime.UtcNow);
+        if (fill.SaleDate != null)
+            update = update.Set(t => t.TransactionType, "sold").Set(t => t.SoldVia, "Reverb").Set(t => t.Date, fill.SaleDate.Value);
+        if (fill.SaleDate != null || fill.Revenue != null)
+            update = update.Set(t => t.NeedsReview, true);
+        if (fill.Revenue != null) update = update.Set(t => t.Revenue, fill.Revenue);
+        if (fill.Profit != null) update = update.Set(t => t.Profit, fill.Profit);
+        if (fill.TrackingNumber != null)
+            update = update.Set(t => t.TrackingCarrier, fill.TrackingCarrier).Set(t => t.TrackingNumber, fill.TrackingNumber);
+
+        // Every blank being filled must still be blank, so a figure the admin just saved wins.
+        var filter = Builders<Transaction>.Filter;
+        var unchanged = filter.Eq(t => t.Id, txn.Id)
+            & filter.Eq(t => t.TransactionType, txn.TransactionType)
+            & filter.Eq(t => t.SoldVia, txn.SoldVia);
+        if (fill.Revenue != null) unchanged &= filter.Eq(t => t.Revenue, null);
+        if (fill.Profit != null) unchanged &= filter.Eq(t => t.Profit, null);
+        if (fill.TrackingNumber != null) unchanged &= filter.In(t => t.TrackingNumber, new[] { null, "" });
+
+        var result = await _transactionsCollection.UpdateOneAsync(unchanged, update);
+        return result.ModifiedCount > 0;
     }
 
     public async Task CreateTransactionAsync(Transaction transaction) =>

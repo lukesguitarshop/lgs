@@ -55,6 +55,11 @@ public class Transaction
     [BsonIgnoreIfNull]
     public string? TrackingNumber { get; set; }
 
+    /// <summary>The Reverb order this sale was filled from, if it was.</summary>
+    [BsonElement("reverb_order_number")]
+    [BsonIgnoreIfNull]
+    public string? ReverbOrderNumber { get; set; }
+
     // True when an order auto-created/updated this transaction and the admin
     // still needs to fill in payout details (revenue, shipping, fees, etc.).
     [BsonElement("needs_review")]

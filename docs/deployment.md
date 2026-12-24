@@ -237,6 +237,15 @@ Setting up a product: design it in Printful, give every size a retail price, pre
 "Sync from Printful" in the Merch tab, then "Put on sale". Prices are changed in Printful and
 synced again.
 
+### Reverb orders
+
+Admin → Reverb Orders reads the shop's sales live from Reverb. Every five minutes the API also
+checks for new sales and settles them like website orders: the guitar comes off the shop, open
+offers on it are declined, and its transaction is filled with the payout.
+
+The `ReverbApi__ApiKey` token needs the `read_orders` scope, plus `write_orders` to add tracking.
+`ReverbApi__SyncSales=false` makes it read-only; `fly.dev.toml` sets that for the dev site.
+
 ---
 
 ## Useful Commands

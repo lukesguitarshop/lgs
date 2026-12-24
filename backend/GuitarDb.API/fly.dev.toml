@@ -6,6 +6,10 @@ primary_region = 'ord'
 
 [build]
 
+[env]
+  # Dev has the real shop's Reverb key and copied customers: show Reverb orders, act on none.
+  ReverbApi__SyncSales = 'false'
+
 [http_service]
   internal_port = 8080
   force_https = true

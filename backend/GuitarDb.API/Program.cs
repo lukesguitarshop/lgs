@@ -80,6 +80,14 @@ builder.Services.AddHostedService<MerchFulfillmentSyncService>();
 // Reads the net payout (after Stripe fees) of a card sale into its finance transaction.
 builder.Services.AddSingleton<StripePayoutService>();
 
+// The shop's own Reverb orders, and the service that settles those sales on the site.
+builder.Services.AddHttpClient<ReverbOrdersClient>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(30);
+});
+builder.Services.AddSingleton<ReverbSalesService>();
+builder.Services.AddHostedService<ReverbSalesSyncService>();
+
 // Register Deal Finder services
 builder.Services.AddHttpClient<ReverbDealFinderClient>(client =>
 {
