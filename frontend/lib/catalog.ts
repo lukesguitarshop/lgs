@@ -1,9 +1,11 @@
+import { cache } from 'react';
 import { KNOWN_BRANDS, extractBrand } from './seo';
+import { CATALOG_TTL, readApiList } from './server-fetch';
 
 /**
- * Server-side reads of the catalogue for the brand pages. Both are cached for five
- * minutes: these pages are for search engines and browsing, and do not need to be
- * exact to the second the way a listing's own page does.
+ * Server-side reads of the catalogue for the brand pages. Cached for an hour: these pages
+ * are for search engines and browsing, and do not need to be exact to the second the way
+ * a listing's own page does.
  */
 
 export interface CatalogListing {
@@ -21,23 +23,11 @@ export interface CatalogListing {
   reservation_badge?: string | null;
 }
 
-function apiBaseUrl(): string {
-  return process.env.NEXT_PUBLIC_API_BASE_URL || 'https://guitar-price-api.fly.dev/api';
-}
-
-async function fetchList(path: string): Promise<CatalogListing[]> {
-  try {
-    const res = await fetch(`${apiBaseUrl()}${path}`, { next: { revalidate: 300 } });
-    if (!res.ok) {
-      console.error(`Catalog: ${path} answered ${res.status}`);
-      return [];
-    }
-    return await res.json();
-  } catch (error) {
-    console.error(`Catalog: could not fetch ${path}:`, error);
-    return [];
-  }
-}
+/** Read and parsed once per render, however many parts of the page ask for it. */
+const fetchList = cache(
+  (path: string, revalidate: number): Promise<CatalogListing[]> =>
+    readApiList<CatalogListing>(path, { revalidate }),
+);
 
 /**
  * The shop also sells the odd case, pickup set and bridge. Those carry a maker's name
@@ -54,15 +44,15 @@ export function isInstrument(listing: Pick<CatalogListing, 'listing_title' | 'pr
 }
 
 /** Guitars for sale now. */
-export async function getActiveListings(): Promise<CatalogListing[]> {
-  return (await fetchList('/listings')).filter(
+export async function getActiveListings(revalidate = CATALOG_TTL): Promise<CatalogListing[]> {
+  return (await fetchList('/listings', revalidate)).filter(
     (listing) => !listing.disabled && isInstrument(listing),
   );
 }
 
 /** Guitars the shop has sold, in the order the API returns them. */
 export async function getSoldListings(): Promise<CatalogListing[]> {
-  return (await fetchList('/listings/sold')).filter(isInstrument);
+  return (await fetchList('/listings/sold', CATALOG_TTL)).filter(isInstrument);
 }
 
 /**
@@ -70,7 +60,7 @@ export async function getSoldListings(): Promise<CatalogListing[]> {
  * page, the sold page and the menu show, so the shop quotes one sold count everywhere.
  */
 export async function getSoldCount(): Promise<number> {
-  return (await fetchList('/listings/sold')).length;
+  return (await fetchList('/listings/sold', CATALOG_TTL)).length;
 }
 
 export interface BrandSummary {

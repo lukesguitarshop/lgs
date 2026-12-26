@@ -2,6 +2,7 @@ import { MetadataRoute } from 'next';
 import { brandPath, listingPath } from '@/lib/seo';
 import { isIndexableModel, modelPath, summarizeModels } from '@/lib/models';
 import { fetchMerchProducts } from '@/lib/merch';
+import { CATALOG_TTL, readApiList } from '@/lib/server-fetch';
 import { listGuides } from '@/lib/price-guide-data';
 import { soldPageCount, soldPagePath } from '@/lib/sold-archive';
 import {
@@ -20,28 +21,7 @@ interface Listing {
   original_price?: number | null;
 }
 
-async function getListings(): Promise<Listing[]> {
-  // Use production API URL directly for server-side fetch
-  const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ||
-    process.env.API_BASE_URL ||
-    'https://guitar-price-api.fly.dev/api';
-
-  try {
-    const res = await fetch(`${apiBaseUrl}/listings`, {
-      next: { revalidate: 300 },
-    });
-
-    if (!res.ok) {
-      console.error('Sitemap: Failed to fetch listings:', res.status);
-      return [];
-    }
-
-    return await res.json();
-  } catch (error) {
-    console.error('Sitemap: Error fetching listings:', error);
-    return [];
-  }
-}
+const getListings = () => readApiList<Listing>('/listings', { revalidate: CATALOG_TTL });
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://lukesguitarshop.com';
@@ -150,7 +130,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     }),
   );
 
-  const merch = await fetchMerchProducts();
+  const merch = await fetchMerchProducts(CATALOG_TTL);
   const merchPages: MetadataRoute.Sitemap =
     merch.length === 0
       ? []

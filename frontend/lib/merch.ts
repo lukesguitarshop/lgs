@@ -5,6 +5,8 @@
 // shop; a shirt has a size and a quantity, charges shipping, and ships from the printer.
 // They are paid for in separate checkouts and arrive as separate orders.
 
+import { LIVE_TTL, readApi, readApiList } from './server-fetch';
+
 export interface MerchVariant {
   /** Printful's variant id. This is what the cart and the checkout name. */
   id: number;
@@ -187,26 +189,12 @@ export function deliveryEstimate(min: number | null, max: number | null): string
   return low === high ? `${low} business days` : `${low}–${high} business days`;
 }
 
-function apiBaseUrl(): string {
-  return process.env.NEXT_PUBLIC_API_BASE_URL || 'https://guitar-price-api.fly.dev/api';
+/** Server-side: everything on sale. */
+export async function fetchMerchProducts(revalidate = LIVE_TTL): Promise<MerchProduct[]> {
+  return readApiList<MerchProduct>('/merch', { revalidate });
 }
 
-/** Server-side: everything on sale. Empty when the API is down, so the page still renders. */
-export async function fetchMerchProducts(): Promise<MerchProduct[]> {
-  try {
-    const res = await fetch(`${apiBaseUrl()}/merch`, { next: { revalidate: 60 } });
-    return res.ok ? await res.json() : [];
-  } catch {
-    return [];
-  }
-}
-
-/** Server-side: one product, or null when it is not on sale (or the API is down). */
+/** Server-side: one product, or null when it is not on sale. */
 export async function fetchMerchProduct(id: string): Promise<MerchProduct | null> {
-  try {
-    const res = await fetch(`${apiBaseUrl()}/merch/${encodeURIComponent(id)}`, { next: { revalidate: 60 } });
-    return res.ok ? await res.json() : null;
-  } catch {
-    return null;
-  }
+  return readApi<MerchProduct>(`/merch/${encodeURIComponent(id)}`, { revalidate: LIVE_TTL });
 }

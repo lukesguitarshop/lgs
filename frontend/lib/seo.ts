@@ -31,20 +31,40 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+const BRAND_PATTERNS = KNOWN_BRANDS.map((brand) => ({
+  brand,
+  pattern: new RegExp(`(^|[^a-z0-9])${escapeRegExp(brand)}(?![a-z0-9])`, 'i'),
+}));
+
+/**
+ * Answers already worked out, by title. The maker, model and price guide pages ask about
+ * the same few hundred titles hundreds of times over, and each answer takes a pattern
+ * per maker; without this one price guide cost most of a second of server time.
+ */
+const brandByTitle = new Map<string, string | null>();
+const BRAND_CACHE_LIMIT = 5000;
+
 /**
  * The maker named in the title, or null. Matches whole words only, so "Dean" is not
  * found inside "Deand" and "LTD" is not found inside a longer word. A title that
  * names two makers ("Squier by Fender") resolves to whichever comes first.
  */
 export function extractBrand(title: string): string | null {
+  const known = brandByTitle.get(title);
+  if (known !== undefined) return known;
+
   let best: { brand: string; index: number } | null = null;
-  for (const brand of KNOWN_BRANDS) {
-    const match = new RegExp(`(^|[^a-z0-9])${escapeRegExp(brand)}(?![a-z0-9])`, 'i').exec(title);
+  for (const { brand, pattern } of BRAND_PATTERNS) {
+    const match = pattern.exec(title);
     if (match && (best === null || match.index < best.index)) {
       best = { brand, index: match.index };
     }
   }
-  return best?.brand ?? null;
+
+  const brand = best?.brand ?? null;
+  if (brandByTitle.size >= BRAND_CACHE_LIMIT) brandByTitle.clear();
+  brandByTitle.set(title, brand);
+  return brand;
 }
 
 /** Listing titles end " - <finish>" by convention; that finish is the colour. */

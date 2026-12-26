@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import {
   getActiveListings,
   getSoldListings,
@@ -70,11 +71,12 @@ export function listGuides(active: CatalogListing[], sold: CatalogListing[]): Gu
   return guides;
 }
 
-export async function loadGuides(): Promise<{
+/** Worked out once per render: a page and its title both need it. */
+export const loadGuides = cache(async (): Promise<{
   active: CatalogListing[];
   sold: CatalogListing[];
   guides: GuideEntry[];
-}> {
+}> => {
   const [active, sold] = await Promise.all([getActiveListings(), getSoldListings()]);
   return { active, sold, guides: listGuides(active, sold) };
-}
+});

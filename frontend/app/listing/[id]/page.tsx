@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import Link from 'next/link';
 import { notFound, permanentRedirect } from 'next/navigation';
 import ListingDetail from './ListingDetail';
@@ -7,6 +8,7 @@ import { BuyerReviews } from './BuyerReviews';
 import { ListingCard } from '@/components/listing/ListingCard';
 import { getAllReviews, reviewsForListing } from '@/lib/reviews';
 import { getActiveListings, similarListings } from '@/lib/catalog';
+import { LIVE_TTL, SOLD_LISTING_TTL, listingTag, readApi } from '@/lib/server-fetch';
 import { extractModel, modelPath } from '@/lib/models';
 import {
   brandPath,
@@ -45,26 +47,24 @@ interface Listing {
   accepts_offers?: boolean;
 }
 
-async function getListing(id: string): Promise<Listing | null> {
-  try {
-    const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:5000/api';
-    const res = await fetch(`${apiBaseUrl}/listings/${id}`, {
-      cache: 'no-store',
-    });
+/**
+ * One guitar, or null when there is none. The page is cached: a guitar for sale for five
+ * minutes, a sold one for a day. The first read finds out which it is; asking again with
+ * the short lifetime is what gives a guitar still for sale the shorter one. ListingDetail
+ * checks price and availability again in the browser, so a visitor never acts on an old copy.
+ */
+const getListing = cache(async (id: string): Promise<Listing | null> => {
+  if (!/^[0-9a-f]{24}$/i.test(id)) return null;
+  const read = (revalidate: number) =>
+    readApi<Listing>(`/listings/${id}`, { revalidate, tags: [listingTag(id)] });
 
-    if (!res.ok) {
-      if (res.status === 404) {
-        return null;
-      }
-      console.error('Failed to fetch listing:', res.status, res.statusText);
-      return null;
-    }
+  const listing = await read(SOLD_LISTING_TTL);
+  return listing?.disabled ? listing : read(LIVE_TTL);
+});
 
-    return await res.json();
-  } catch (error) {
-    console.error('Error fetching listing:', error);
-    return null;
-  }
+// Pages are built the first time each is asked for, then cached.
+export function generateStaticParams() {
+  return [];
 }
 
 interface PageProps {
@@ -92,7 +92,7 @@ export default async function ListingPage({ params }: PageProps) {
   const model = extractModel(listing.listing_title);
   // A sold guitar's page stays up for the people still arriving from Google and old
   // links, and points them at what they can actually buy.
-  const similar = listing.disabled ? similarListings(listing, await getActiveListings(), 4) : [];
+  const similar = listing.disabled ? similarListings(listing, await getActiveListings(SOLD_LISTING_TTL), 4) : [];
   // Only a guitar that has sold can have a review from its buyer.
   const reviews = listing.disabled
     ? reviewsForListing(await getAllReviews(), listing.listing_title)

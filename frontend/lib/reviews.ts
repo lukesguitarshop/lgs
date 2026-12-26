@@ -3,6 +3,8 @@
  * and, for reviews written on this site, tell search engines about it.
  */
 
+import { SOLD_LISTING_TTL, serverApiBaseUrl } from './server-fetch';
+
 export interface ShopReview {
   id: string;
   guitar_name: string | null;
@@ -24,17 +26,16 @@ const PAGE_SIZE = 100;
 /** A ceiling on the loop, in case the API ever misreports its page count. */
 const MAX_PAGES = 20;
 
-function apiBaseUrl(): string {
-  return process.env.NEXT_PUBLIC_API_BASE_URL || 'https://guitar-price-api.fly.dev/api';
-}
-
-/** Every review, cached for five minutes. Empty when the API is down, so pages still render. */
+/**
+ * Every review. Kept as long as the sold guitar's page that shows them, since a shorter
+ * lifetime here would shorten that page's too. Empty when the API is down, so pages still render.
+ */
 export async function getAllReviews(): Promise<ShopReview[]> {
   const all: ShopReview[] = [];
   try {
     for (let page = 1; page <= MAX_PAGES; page++) {
-      const res = await fetch(`${apiBaseUrl()}/reviews?pageSize=${PAGE_SIZE}&page=${page}`, {
-        next: { revalidate: 300 },
+      const res = await fetch(`${serverApiBaseUrl()}/reviews?pageSize=${PAGE_SIZE}&page=${page}`, {
+        next: { revalidate: SOLD_LISTING_TTL },
       });
       if (!res.ok) {
         console.error('Reviews: API answered', res.status);

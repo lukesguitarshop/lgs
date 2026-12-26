@@ -1,12 +1,13 @@
 'use client';
 
-import { useState, useMemo, useEffect } from 'react';
+import { Suspense, useState, useMemo, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { Search, Filter, X, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import api from '@/lib/api';
 import { getAuthHeaders } from '@/lib/auth';
+import { homeFiltersQuery, parseHomeFilters, type SortOption } from '@/lib/home-filters';
 import { ListingCard, type ListingCardData } from '@/components/listing/ListingCard';
 import {
   FilterSheet,
@@ -37,27 +38,14 @@ interface Listing {
   reserved_for_me?: boolean;
 }
 
-/** Filter state lifted out of the URL by the server page. */
-export interface InitialFilters {
-  q: string;
-  conditions: string[];
-  minPrice: string;
-  maxPrice: string;
-  sort: SortOption;
-  page: number;
-}
-
 interface SearchClientProps {
   initialListings: Listing[];
-  initialFilters: InitialFilters;
 }
 
 const ITEMS_PER_PAGE = 25;
 
 /** How many cards the phone shows before "See all". */
 const COMPACT_COUNT = 2;
-
-type SortOption = 'newest' | 'oldest' | 'price-low' | 'price-high' | 'alpha';
 
 const sortOptions: { value: SortOption; label: string }[] = [
   { value: 'newest', label: 'Newest first' },
@@ -103,19 +91,31 @@ function priceChipLabel(min: string, max: string): string {
   return `Up to $${max}`;
 }
 
-export default function SearchClient({ initialListings, initialFilters }: SearchClientProps) {
-  const router = useRouter();
+/**
+ * Reports address changes and draws nothing. useSearchParams needs a Suspense boundary on
+ * a cached page, and a boundary around the grid would leave a duplicate copy of it in the
+ * DOM, so the hook lives in this empty component instead.
+ */
+function AddressWatcher({ onChange }: { onChange: () => void }) {
+  const searchParams = useSearchParams();
+  useLayoutEffect(onChange, [searchParams, onChange]);
+  return null;
+}
+
+export default function SearchClient({ initialListings }: SearchClientProps) {
   const { isAuthenticated, setShowLoginModal } = useAuth();
 
-  // Seeded from the URL by the server page. Reading useSearchParams here instead would
-  // force a Suspense boundary, and that boundary leaves a duplicate copy of the grid in
-  // the DOM — the same defect b5d778b removed from /sold.
-  const [searchQuery, setSearchQuery] = useState(initialFilters.q);
-  const [selectedConditions, setSelectedConditions] = useState<string[]>(initialFilters.conditions);
-  const [minPrice, setMinPrice] = useState(initialFilters.minPrice);
-  const [maxPrice, setMaxPrice] = useState(initialFilters.maxPrice);
-  const [sortBy, setSortBy] = useState<SortOption>(initialFilters.sort);
-  const [currentPage, setCurrentPage] = useState(initialFilters.page);
+  // The page is cached and shared, so it arrives unfiltered; AddressWatcher below applies
+  // whatever the address says as soon as the browser takes over.
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedConditions, setSelectedConditions] = useState<string[]>([]);
+  const [minPrice, setMinPrice] = useState('');
+  const [maxPrice, setMaxPrice] = useState('');
+  const [sortBy, setSortBy] = useState<SortOption>('newest');
+  const [currentPage, setCurrentPage] = useState(1);
+  /** The filter query the address currently carries; null until it has been read. */
+  const addressQuery = useRef<string | null>(null);
+  const [addressRead, setAddressRead] = useState(false);
   const [favoriteIds, setFavoriteIds] = useState<Set<string>>(new Set());
   // Phone-only: the list opens with two cards and "See all"; this is the "See all" tap.
   const [expanded, setExpanded] = useState(false);
@@ -171,24 +171,51 @@ export default function SearchClient({ initialListings, initialFilters }: Search
     }
   };
 
+  // Runs on arrival, and when something else on the page (the menu's search box, a link to
+  // the home page) changes the address. Changes this component wrote itself are skipped.
+  const handleAddressChange = useCallback(() => {
+    if (window.location.pathname !== '/') return;
+    const search = window.location.search.slice(1);
+    if (search === addressQuery.current) return;
+    addressQuery.current = search;
+
+    const next = parseHomeFilters(search);
+    setSearchQuery(next.q);
+    setSelectedConditions(next.conditions);
+    setMinPrice(next.minPrice);
+    setMaxPrice(next.maxPrice);
+    setSortBy(next.sort);
+    setCurrentPage(next.page);
+    setAddressRead(true);
+  }, []);
+
   /** The current filter state as a query string; the URL mirrors it. */
-  const queryString = useMemo(() => {
-    const params = new URLSearchParams();
-    if (searchQuery) params.set('q', searchQuery);
-    if (selectedConditions.length > 0) params.set('conditions', selectedConditions.join(','));
-    if (minPrice) params.set('minPrice', minPrice);
-    if (maxPrice) params.set('maxPrice', maxPrice);
-    if (sortBy !== 'newest') params.set('sort', sortBy);
-    if (currentPage > 1) params.set('page', currentPage.toString());
-    return params.toString();
-  }, [searchQuery, selectedConditions, minPrice, maxPrice, sortBy, currentPage]);
+  const queryString = useMemo(
+    () =>
+      homeFiltersQuery({
+        q: searchQuery,
+        conditions: selectedConditions,
+        minPrice,
+        maxPrice,
+        sort: sortBy,
+        page: currentPage,
+      }),
+    [searchQuery, selectedConditions, minPrice, maxPrice, sortBy, currentPage]
+  );
 
   // Keep the URL shareable as filters change. The hash is carried through so landing on
-  // /#inventory doesn't lose the anchor the moment this runs.
+  // /#inventory doesn't lose the anchor the moment this runs. Deliberately the native
+  // history API: router.replace asks the server for the whole page again, which used to
+  // happen on every arrival and on every letter typed into the search box.
   useEffect(() => {
-    const hash = window.location.hash;
-    router.replace(`/${queryString ? `?${queryString}` : ''}${hash}`, { scroll: false });
-  }, [queryString, router]);
+    if (!addressRead || queryString === addressQuery.current) return;
+    addressQuery.current = queryString;
+    window.history.replaceState(
+      null,
+      '',
+      `/${queryString ? `?${queryString}` : ''}${window.location.hash}`
+    );
+  }, [queryString, addressRead]);
 
   const availableConditions = useMemo(() => {
     const conditions = new Set(initialListings.map(l => l.condition).filter((c): c is string => Boolean(c)));
@@ -296,6 +323,9 @@ export default function SearchClient({ initialListings, initialFilters }: Search
       id="inventory"
       className="order-2 mx-auto max-w-[1320px] px-5 pt-8 pb-8 md:order-none md:pt-[clamp(48px,6vw,84px)] md:pb-[clamp(40px,5vw,64px)]"
     >
+      <Suspense fallback={null}>
+        <AddressWatcher onChange={handleAddressChange} />
+      </Suspense>
       {/* Phone header and controls (handoff 1b §3 / 1d): heading, then search, then sort +
           filter side by side. The full-width filter sheet does the rest. */}
       <div className="md:hidden">

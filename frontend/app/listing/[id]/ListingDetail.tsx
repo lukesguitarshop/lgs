@@ -14,7 +14,7 @@ import DOMPurify from 'dompurify';
 import { addToCart, isInCart, CartItem } from '@/lib/cart';
 import { logAddToCart, recordListingView } from '@/lib/activity';
 import { useAuth } from '@/contexts/AuthContext';
-import api from '@/lib/api';
+import api, { ApiError } from '@/lib/api';
 import { getAuthHeaders } from '@/lib/auth';
 import { cn } from '@/lib/utils';
 import ReviewsCarousel from './ReviewsCarousel';
@@ -141,7 +141,38 @@ interface ListingDetailProps {
   listing: Listing;
 }
 
-export default function ListingDetail({ listing }: ListingDetailProps) {
+/**
+ * The page comes from a cache and can be behind on price, holds and sales, so the guitar
+ * is looked up again once it is on screen. Until that answers, or if it fails, the page's
+ * own copy stands.
+ */
+function useCurrentListing(cached: Listing): Listing {
+  const [current, setCurrent] = useState(cached);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .get<Listing>(`/listings/${cached.id}`)
+      .then((fresh) => {
+        // An unchanged guitar keeps the same object, so nothing re-renders.
+        if (!cancelled && JSON.stringify(fresh) !== JSON.stringify(cached)) setCurrent(fresh);
+      })
+      .catch((error) => {
+        // Taken down altogether: show it as no longer available.
+        if (!cancelled && error instanceof ApiError && error.status === 404) {
+          setCurrent({ ...cached, disabled: true });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [cached]);
+
+  return current.id === cached.id ? current : cached;
+}
+
+export default function ListingDetail({ listing: cachedListing }: ListingDetailProps) {
+  const listing = useCurrentListing(cachedListing);
   const router = useRouter();
   const { isAuthenticated, isAdmin, setShowLoginModal } = useAuth();
   const [currentImageIndex, setCurrentImageIndex] = useState(0);

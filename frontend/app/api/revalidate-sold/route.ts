@@ -1,11 +1,12 @@
-import { revalidatePath } from 'next/cache';
+import { revalidatePath, revalidateTag } from 'next/cache';
 import { NextResponse } from 'next/server';
+import { listingTag } from '@/lib/server-fetch';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'https://guitar-price-api.fly.dev/api';
 
-// The /sold page caches its fetch of the whole archive, which otherwise leaves a deleted or
-// re-enabled guitar on the page until the window expires. Admin actions that change what is
-// sold call this to drop the cached page immediately.
+// The home page, /sold and each guitar's page are cached, which would otherwise leave a sold,
+// deleted or repriced guitar as it was until the window expires. Admin actions that change a
+// guitar call this to drop those pages immediately; { listingId } names the guitar, if one.
 //
 // Admins only: the caller's sign-in token is checked with the API before anything is
 // dropped. Left open, anyone could call this in a loop and make every visit to /sold
@@ -29,6 +30,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Could not verify the session' }, { status: 502 });
   }
 
+  const body = await request.json().catch(() => null);
+  const listingId = body?.listingId;
+  if (typeof listingId === 'string' && /^[0-9a-f]{24}$/i.test(listingId)) {
+    revalidateTag(listingTag(listingId), { expire: 0 });
+  }
+  revalidatePath('/');
   revalidatePath('/sold');
   return NextResponse.json({ revalidated: true });
 }

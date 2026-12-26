@@ -1,4 +1,4 @@
-import SearchClient, { type InitialFilters } from './components/SearchClient';
+import SearchClient from './components/SearchClient';
 import Hero from './components/home/Hero';
 import { type FeaturedListing } from './components/home/FeaturedGuitar';
 import TrustBar from './components/home/TrustBar';
@@ -7,6 +7,7 @@ import SoldStrip, { type SoldStripListing } from './components/home/SoldStrip';
 import ContactCta from './components/home/ContactCta';
 import TermsGrid from './components/home/TermsGrid';
 import { getShopStats } from './components/home/shopStats';
+import { CATALOG_TTL, LIVE_TTL, readApi, readApiList } from '@/lib/server-fetch';
 
 interface Listing {
   id: string;
@@ -22,106 +23,30 @@ interface Listing {
   listed_at: string | null;
 }
 
-async function getListings(): Promise<Listing[]> {
-  try {
-    const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:5000/api';
-    const res = await fetch(`${apiBaseUrl}/listings`, {
-      cache: 'no-store',
-    });
-
-    if (!res.ok) {
-      console.error('Failed to fetch listings:', res.status, res.statusText);
-      return [];
-    }
-
-    return await res.json();
-  } catch (error) {
-    console.error('Error fetching listings:', error);
-    return [];
-  }
-}
-
 /**
- * The archive backs both the sold strip and the "sold" figure in the hero card.
- * It only changes when something sells, so it is cached rather than fetched per visitor.
- */
-async function getSoldListings(): Promise<SoldStripListing[]> {
-  try {
-    const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:5000/api';
-    const res = await fetch(`${apiBaseUrl}/listings/sold`, {
-      next: { revalidate: 300 },
-    });
-
-    if (!res.ok) {
-      console.error('Failed to fetch sold listings:', res.status, res.statusText);
-      return [];
-    }
-
-    return await res.json();
-  } catch (error) {
-    console.error('Error fetching sold listings:', error);
-    return [];
-  }
-}
-
-type SortOption = InitialFilters['sort'];
-
-const SORT_OPTIONS: SortOption[] = ['newest', 'oldest', 'price-low', 'price-high', 'alpha'];
-
-function first(value: string | string[] | undefined): string {
-  if (Array.isArray(value)) return value[0] ?? '';
-  return value ?? '';
-}
-
-/**
- * Filters are read here rather than in the client component: useSearchParams would
- * force a Suspense boundary around the grid, and that boundary leaves a duplicate
- * copy of it in the DOM.
- */
-function parseFilters(params: Record<string, string | string[] | undefined>): InitialFilters {
-  const sort = first(params.sort) as SortOption;
-  const page = parseInt(first(params.page) || '1', 10);
-
-  return {
-    q: first(params.q),
-    conditions: first(params.conditions).split(',').filter(Boolean),
-    minPrice: first(params.minPrice),
-    maxPrice: first(params.maxPrice),
-    sort: SORT_OPTIONS.includes(sort) ? sort : 'newest',
-    page: Number.isFinite(page) && page > 0 ? page : 1,
-  };
-}
-
-/**
- * The featured guitar, or null. The endpoint answers 204 when nothing is featured, and a
- * failure here costs the hero its featured slot rather than the page.
+ * The featured guitar, or null when nothing is featured. A failure here costs the hero its
+ * featured slot rather than the page.
  */
 async function getFeaturedListing(): Promise<FeaturedListing | null> {
   try {
-    const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:5000/api';
-    const res = await fetch(`${apiBaseUrl}/listings/featured`, { cache: 'no-store' });
-
-    if (res.status === 204 || !res.ok) {
-      return null;
-    }
-
-    return await res.json();
+    return await readApi<FeaturedListing>('/listings/featured', { revalidate: LIVE_TTL });
   } catch (error) {
     console.error('Error fetching featured listing:', error);
     return null;
   }
 }
 
-export default async function HomePage({
-  searchParams,
-}: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
-  const [listings, soldListings, featured, params] = await Promise.all([
-    getListings(),
-    getSoldListings(),
+/**
+ * The page is built once and shared by every visitor for five minutes, so nothing here may
+ * depend on who is asking or on the address: reading searchParams would put it back to
+ * rendering for every visit. SearchClient reads the filters in the browser instead.
+ */
+export default async function HomePage() {
+  const [listings, soldListings, featured] = await Promise.all([
+    readApiList<Listing>('/listings', { revalidate: LIVE_TTL }),
+    // The archive backs both the sold strip and the "sold" figure in the hero card.
+    readApiList<SoldStripListing>('/listings/sold', { revalidate: CATALOG_TTL }),
     getFeaturedListing(),
-    searchParams,
   ]);
   const stats = await getShopStats(soldListings.length);
 
@@ -129,7 +54,7 @@ export default async function HomePage({
     <>
       <Hero stats={stats} featured={featured} />
       <TrustBar />
-      <SearchClient initialListings={listings} initialFilters={parseFilters(params)} />
+      <SearchClient initialListings={listings} />
       <About stats={stats} />
       <SoldStrip listings={soldListings.slice(0, 8)} totalSold={soldListings.length} />
       <ContactCta />

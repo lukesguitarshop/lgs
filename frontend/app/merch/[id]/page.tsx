@@ -5,6 +5,12 @@ import MerchDetail from '@/components/merch/MerchDetail';
 
 type Params = { params: Promise<{ id: string }> };
 
+// No page is built up front; each is built the first time it is asked for and then
+// served from the cache. Without this Next renders it again for every visit.
+export function generateStaticParams() {
+  return [];
+}
+
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { id } = await params;
   const product = await fetchMerchProduct(id);

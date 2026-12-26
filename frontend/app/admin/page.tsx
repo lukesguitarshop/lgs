@@ -842,13 +842,17 @@ export default function AdminPage() {
     return true;
   });
 
-  // The public /sold page caches the sold archive, so anything that changes which guitars are
-  // sold has to drop that cache or the page keeps showing a guitar that is no longer there.
-  const refreshSoldPageCache = async () => {
+  // The public pages are cached, so anything that changes a guitar has to drop the pages
+  // showing it, or they keep the old price or a guitar that is no longer there.
+  const refreshPublicPages = async (listingId?: string) => {
     try {
-      await fetch('/api/revalidate-sold', { method: 'POST', headers: getAuthHeaders() });
+      await fetch('/api/revalidate-sold', {
+        method: 'POST',
+        headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ listingId }),
+      });
     } catch (err) {
-      console.error('Failed to refresh the sold page cache:', err);
+      console.error('Failed to refresh the public pages:', err);
     }
   };
 
@@ -863,6 +867,7 @@ export default function AdminPage() {
       await api.authPut<{ id: string; featured: boolean }>(`/admin/listings/${id}/featured`);
       setListings(prev => prev.map(l => ({ ...l, featured: l.id === id })));
       setFeaturedSearch('');
+      await refreshPublicPages();
     } catch (err) {
       setFeaturedError(
         err instanceof Error ? err.message : 'Could not feature that guitar.'
@@ -878,6 +883,7 @@ export default function AdminPage() {
     try {
       await api.authDelete<{ featured: string | null }>('/admin/listings/featured');
       setListings(prev => prev.map(l => ({ ...l, featured: false })));
+      await refreshPublicPages();
     } catch (err) {
       setFeaturedError(
         err instanceof Error ? err.message : 'Could not clear the featured guitar.'
@@ -913,7 +919,7 @@ export default function AdminPage() {
       setListings(prev =>
         prev.map(l => (l.id === id ? { ...l, disabled: response.disabled } : l))
       );
-      await refreshSoldPageCache();
+      await refreshPublicPages(id);
       // Only when deactivating (active -> disabled), offer to edit the linked transaction.
       if (response.disabled) {
         let transactionId: string | null = null;
@@ -946,6 +952,7 @@ export default function AdminPage() {
     user_name: string | null;
     is_unassigned: boolean;
   }) => {
+    void refreshPublicPages(reservation.listing_id);
     setListings(prev =>
       prev.map(l =>
         l.id === reservation.listing_id
@@ -973,7 +980,7 @@ export default function AdminPage() {
     try {
       await api.authDelete(`/admin/listings/${listing.id}`);
       setListings(prev => prev.filter(l => l.id !== listing.id));
-      await refreshSoldPageCache();
+      await refreshPublicPages(listing.id);
     } catch (err) {
       console.error('Failed to delete listing:', err);
       alert('Failed to delete listing');
@@ -1216,6 +1223,7 @@ export default function AdminPage() {
       );
       setEditingPriceId(null);
       setEditPriceValue('');
+      await refreshPublicPages(id);
     } catch (err) {
       console.error('Failed to update price:', err);
     } finally {
@@ -1285,7 +1293,7 @@ export default function AdminPage() {
       const response = await api.authPost<ScraperResponse>('/admin/run-scraper', {});
       setResult(response);
       // The scraper disables anything no longer live on Reverb, which moves it into /sold.
-      await refreshSoldPageCache();
+      await refreshPublicPages();
     } catch (err) {
       setResult({
         success: false,

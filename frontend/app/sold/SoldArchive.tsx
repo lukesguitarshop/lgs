@@ -6,6 +6,7 @@ import {
   soldPageOf,
   type SoldListing,
 } from '@/lib/sold-archive';
+import { CATALOG_TTL, readApiList } from '@/lib/server-fetch';
 
 /**
  * One request for the whole archive, cached, and shared by every page of it. Only the
@@ -13,24 +14,7 @@ import {
  * rest themselves the first time they are used.
  */
 export async function loadSoldArchive(): Promise<SoldListing[]> {
-  try {
-    const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:5000/api';
-    // The sold archive only changes when something sells, so it is cached rather than fetched
-    // per visitor. Every page view inside that window costs no API call at all.
-    const res = await fetch(`${apiBaseUrl}/listings/sold`, {
-      next: { revalidate: 300 },
-    });
-
-    if (!res.ok) {
-      console.error('Failed to fetch sold listings:', res.status, res.statusText);
-      return [];
-    }
-
-    return newestFirst((await res.json()) as SoldListing[]);
-  } catch (error) {
-    console.error('Error fetching sold listings:', error);
-    return [];
-  }
+  return newestFirst(await readApiList<SoldListing>('/listings/sold', { revalidate: CATALOG_TTL }));
 }
 
 export function SoldArchive({ listings, page }: { listings: SoldListing[]; page: number }) {

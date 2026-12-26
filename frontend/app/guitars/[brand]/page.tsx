@@ -25,6 +25,12 @@ interface PageProps {
   params: Promise<{ brand: string }>;
 }
 
+// No page is built up front; each is built the first time it is asked for and then
+// served from the cache. Without this Next renders it again for every visit.
+export function generateStaticParams() {
+  return [];
+}
+
 async function loadBrand(slug: string) {
   const brand = brandFromSlug(slug);
   if (!brand) return null;

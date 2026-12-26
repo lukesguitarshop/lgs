@@ -44,6 +44,13 @@ const nextConfig: NextConfig = {
         destination: 'https://lukesguitarshop.com/:path*',
         permanent: true,
       },
+      // The filter page became a sheet over the home page's grid. Older links and indexed
+      // addresses still point at it; their filters ride along in the query string.
+      {
+        source: '/filter',
+        destination: '/#inventory',
+        permanent: false,
+      },
     ];
   },
   async rewrites() {
