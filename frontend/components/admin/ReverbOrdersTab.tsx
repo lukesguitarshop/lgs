@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { Check, Copy, ExternalLink, Loader2, Receipt } from 'lucide-react';
 import { api } from '@/lib/api';
@@ -176,8 +176,8 @@ function Tracking({ order, onSaved }: { order: ReverbOrder; onSaved: () => void 
   );
 }
 
-/** The shop's Reverb sales, laid out like the website's own Orders tab. */
-export function ReverbOrdersTab() {
+/** The shop's Reverb sales: the other half of the Orders tab, laid out like the shop's own orders. */
+export function ReverbOrdersTab({ sourceSwitch }: { sourceSwitch: ReactNode }) {
   const [toShip, setToShip] = useState(false);
   const [page, setPage] = useState(1);
   const [data, setData, hadData] = useCachedState<ReverbOrdersPage>(`admin:reverb-orders:${toShip}:${page}`, EMPTY);
@@ -314,7 +314,7 @@ export function ReverbOrdersTab() {
         <div className="min-w-0">
           <h2 className="flex items-center gap-2 text-xl font-semibold text-[#020E1C]">
             <Receipt className="h-5 w-5" />
-            Reverb Orders
+            All Orders
           </h2>
           <p className="mt-1 text-sm text-gray-600">Your sales on Reverb</p>
         </div>
@@ -322,6 +322,8 @@ export function ReverbOrdersTab() {
           {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Refresh'}
         </Button>
       </div>
+
+      {sourceSwitch}
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         {[false, true].map((value) => (

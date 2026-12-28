@@ -521,6 +521,10 @@ Each transaction can also hold where it was bought (`purchase_date`, `purchase_s
   including inbound shipping and parts; `cost_notes` says what is in it.
 - `date` becomes the sale date when a guitar sells, so `purchase_date` keeps the day it was bought.
 - For a trade, `sale_price` is the agreed trade value.
+- Receipts (PDF or image, 8MB) are attached from the edit form and stored in the
+  `transaction_receipts` collection, not the storage bucket, because the bucket is public. Only an
+  admin can read them (`AdminReceiptsController`), the dev mirror skips them, and deleting a
+  transaction deletes its receipts.
 - The form warns when sale price minus fees does not equal revenue, but changes nothing.
 
 ### Stripe Webhook Fallback

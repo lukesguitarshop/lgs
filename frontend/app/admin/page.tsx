@@ -25,6 +25,7 @@ import { appLink } from '@/lib/app-links';
 import { buyerDisplayName, isHandedOver, isInPersonOrder, paymentLabel } from '@/lib/orders';
 import { filterOrders, NO_ORDER_FILTERS, type OrderFilterState } from '@/lib/order-filters';
 import { OrderQuickFilters } from '@/components/admin/OrderQuickFilters';
+import { OrderSourceSwitch, type OrderSource } from '@/components/admin/OrderSourceSwitch';
 import { useAuth } from '@/contexts/AuthContext';
 import { getAuthHeaders } from '@/lib/auth';
 import { useToast } from '@/components/ui/toast';
@@ -254,6 +255,7 @@ export default function AdminPage() {
   const [orders, setOrders, hadOrders] = useCachedState<AdminOrder[]>('admin:orders', []);
   const [loadingOrders, setLoadingOrders] = useState(!hadOrders);
   const [orderFilters, setOrderFilters] = useState<OrderFilterState>(NO_ORDER_FILTERS);
+  const [orderSource, setOrderSource] = useState<OrderSource>('shop');
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
   const [expandedOrderItems, setExpandedOrderItems] = useState<string | null>(null);
   const [editingTrackingId, setEditingTrackingId] = useState<string | null>(null);
@@ -2415,6 +2417,9 @@ export default function AdminPage() {
 
         {/* Orders Tab */}
         <TabsContent value="orders">
+          {orderSource === 'reverb' ? (
+            <ReverbOrdersTab sourceSwitch={<OrderSourceSwitch source={orderSource} onChange={setOrderSource} />} />
+          ) : (
           <div className="bg-[#FFFFF3] rounded-lg border border-gray-200 p-6">
             <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
               <div className="min-w-0">
@@ -2433,6 +2438,8 @@ export default function AdminPage() {
                 {loadingOrders ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Refresh'}
               </Button>
             </div>
+
+            <OrderSourceSwitch source={orderSource} onChange={setOrderSource} />
 
             {orders.length > 0 && (
               <OrderQuickFilters orders={orders} filters={orderFilters} onChange={setOrderFilters} />
@@ -2481,11 +2488,7 @@ export default function AdminPage() {
               />
             )}
           </div>
-        </TabsContent>
-
-        {/* Reverb Orders Tab */}
-        <TabsContent value="reverb-orders">
-          <ReverbOrdersTab />
+          )}
         </TabsContent>
 
         {/* Users Tab */}

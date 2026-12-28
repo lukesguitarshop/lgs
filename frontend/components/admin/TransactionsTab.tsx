@@ -23,9 +23,10 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { useToast } from '@/components/ui/toast';
-import { Plus, RefreshCw, Trash2, Loader2, Package, Pencil } from 'lucide-react';
+import { Plus, RefreshCw, Trash2, Loader2, Package, Paperclip, Pencil } from 'lucide-react';
 import { ResponsiveTable, type ResponsiveColumn } from '@/components/ui/responsive-table';
 import { CopyButton } from '@/components/ui/copy-button';
+import { ReceiptsField } from '@/components/admin/ReceiptsField';
 
 const PLATFORMS = ['Reverb', 'Cash', 'PayPal', 'eBay', 'Venmo', 'Zelle', 'lukesguitarshop.com', 'Gear Exchange', 'Insurance', 'Restocking Fee'];
 const PURCHASE_SOURCES = ['Reverb', 'PayPal', 'Venmo', 'Zelle', 'Cash', 'Sweetwater', 'Gear Exchange', 'eBay', 'Guitar Center', 'Facebook', 'Trade', 'Other'];
@@ -490,7 +491,7 @@ export default function TransactionsTab() {
 
   const handleDelete = async (e: React.MouseEvent, txn: Transaction) => {
     e.stopPropagation();
-    if (!window.confirm(`Delete transaction for "${txn.guitarName}"?`)) return;
+    if (!window.confirm(`Delete transaction for "${txn.guitarName}"${txn.receiptCount ? ' and its receipts' : ''}?`)) return;
 
     try {
       await api.authDelete(`/admin/transactions/${txn.id}`);
@@ -629,7 +630,12 @@ export default function TransactionsTab() {
       cell: (txn) => (
         <div title={txn.costNotes ?? undefined}>
           {formatCurrency(txn.purchasePrice)}
-          {txn.purchaseSource && <div className="text-xs text-gray-500">{txn.purchaseSource}</div>}
+          {(txn.purchaseSource || !!txn.receiptCount) && (
+            <div className="flex items-center justify-end gap-1 text-xs text-gray-500">
+              {txn.purchaseSource}
+              {!!txn.receiptCount && <Paperclip className="h-3 w-3" aria-label="Has a receipt" />}
+            </div>
+          )}
         </div>
       ),
       mobileCell: (txn) => formatCurrency(txn.purchasePrice),
@@ -1124,6 +1130,20 @@ export default function TransactionsTab() {
                 placeholder="From the receipt"
               />
             </div>
+
+            {editingTransaction ? (
+              <ReceiptsField
+                key={editingTransaction.id}
+                transactionId={editingTransaction.id}
+                onCountChange={(count) =>
+                  setTransactions((prev) =>
+                    prev.map((t) => (t.id === editingTransaction.id ? { ...t, receiptCount: count } : t))
+                  )
+                }
+              />
+            ) : (
+              <p className="text-xs text-gray-500">Save this entry, then open it again to add a receipt.</p>
+            )}
 
             {/* Sale record: kept for taxes, never part of revenue or profit */}
             {form.transactionType !== 'for_sale' && (

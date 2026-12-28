@@ -21,6 +21,7 @@ export interface Transaction {
   saleFees: number | null;
   salesTaxCollected: number | null;
   buyerState: string | null;
+  receiptCount?: number;
   needsReview: boolean;
   createdAt: string;
   updatedAt: string;

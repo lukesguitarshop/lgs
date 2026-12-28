@@ -2559,6 +2559,7 @@ public class AdminController : ControllerBase
             await _stripePayout.FillMissingRevenueAsync();
 
             var transactions = await _mongoDbService.GetTransactionsAsync(year, month);
+            var receiptCounts = await _mongoDbService.GetReceiptCountsAsync();
             return Ok(transactions.Select(t => new
             {
                 id = t.Id,
@@ -2582,6 +2583,7 @@ public class AdminController : ControllerBase
                 saleFees = t.SaleFees,
                 salesTaxCollected = t.SalesTaxCollected,
                 buyerState = t.BuyerState,
+                receiptCount = receiptCounts.GetValueOrDefault(t.Id!),
                 needsReview = t.NeedsReview,
                 createdAt = t.CreatedAt,
                 updatedAt = t.UpdatedAt

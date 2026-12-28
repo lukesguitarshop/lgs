@@ -12,6 +12,9 @@ print(collections.join(', '));
 print('');
 
 collections.forEach(collName => {
+    // Receipts are private purchase records; the dev site has no use for them.
+    if (collName === 'transaction_receipts') return;
+
     print(`Mirroring collection: ${collName}`);
 
     // Drop existing collection in dev (if exists)

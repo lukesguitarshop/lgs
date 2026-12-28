@@ -22,6 +22,7 @@ public class MongoDbService
     private readonly IMongoCollection<PotentialBuy> _potentialBuysCollection;
     private readonly IMongoCollection<SweetwaterPotentialBuy> _sweetwaterPotentialBuysCollection;
     private readonly IMongoCollection<Transaction> _transactionsCollection;
+    private readonly IMongoCollection<TransactionReceipt> _receiptsCollection;
     private readonly IMongoCollection<BsonDocument> _reverbSalesHandledCollection;
     private readonly IMongoCollection<ExtraExpense> _extraExpensesCollection;
     private readonly IMongoCollection<MonthlySnapshot> _monthlySnapshotsCollection;
@@ -69,6 +70,7 @@ public class MongoDbService
         _potentialBuysCollection = database.GetCollection<PotentialBuy>("potential_buys");
         _sweetwaterPotentialBuysCollection = database.GetCollection<SweetwaterPotentialBuy>("sweetwater_potential_buys");
         _transactionsCollection = database.GetCollection<Transaction>("transactions");
+        _receiptsCollection = database.GetCollection<TransactionReceipt>("transaction_receipts");
         _reverbSalesHandledCollection = database.GetCollection<BsonDocument>("reverb_sales_handled");
         _extraExpensesCollection = database.GetCollection<ExtraExpense>("extra_expenses");
         _monthlySnapshotsCollection = database.GetCollection<MonthlySnapshot>("monthly_snapshots");
@@ -99,6 +101,10 @@ public class MongoDbService
             await _myListingsCollection.Indexes.CreateOneAsync(
                 new CreateIndexModel<MyListing>(scrapedAtIndex, new CreateIndexOptions { Name = "scraped_at_idx" })
             );
+
+            await _receiptsCollection.Indexes.CreateOneAsync(new CreateIndexModel<TransactionReceipt>(
+                Builders<TransactionReceipt>.IndexKeys.Ascending(r => r.TransactionId),
+                new CreateIndexOptions { Name = "transaction_id_idx" }));
 
             // The storefront and the admin lists both ask for "not sold, newest first".
             var listingDisabledIndex = Builders<MyListing>.IndexKeys.Ascending(l => l.Disabled).Descending(l => l.ScrapedAt);
@@ -3928,8 +3934,33 @@ public class MongoDbService
         await _transactionsCollection.ReplaceOneAsync(t => t.Id == id, transaction);
     }
 
-    public async Task DeleteTransactionAsync(string id) =>
+    public async Task DeleteTransactionAsync(string id)
+    {
         await _transactionsCollection.DeleteOneAsync(t => t.Id == id);
+        await _receiptsCollection.DeleteManyAsync(r => r.TransactionId == id);
+    }
+
+    /// <summary>A transaction's receipts, oldest first, without the files themselves.</summary>
+    public async Task<List<TransactionReceipt>> GetReceiptsAsync(string transactionId) =>
+        await _receiptsCollection.Find(r => r.TransactionId == transactionId)
+            .SortBy(r => r.UploadedAt)
+            .Project<TransactionReceipt>(Builders<TransactionReceipt>.Projection.Exclude(r => r.Data))
+            .ToListAsync();
+
+    /// <summary>How many receipts each transaction has; transactions with none are left out.</summary>
+    public async Task<Dictionary<string, int>> GetReceiptCountsAsync() =>
+        (await _receiptsCollection.Aggregate()
+            .Group(r => r.TransactionId, g => new { TransactionId = g.Key, Count = g.Count() })
+            .ToListAsync()).ToDictionary(g => g.TransactionId, g => g.Count);
+
+    public async Task<TransactionReceipt?> GetReceiptAsync(string transactionId, string receiptId) =>
+        await _receiptsCollection.Find(r => r.Id == receiptId && r.TransactionId == transactionId).FirstOrDefaultAsync();
+
+    public async Task AddReceiptAsync(TransactionReceipt receipt) =>
+        await _receiptsCollection.InsertOneAsync(receipt);
+
+    public async Task<bool> DeleteReceiptAsync(string transactionId, string receiptId) =>
+        (await _receiptsCollection.DeleteOneAsync(r => r.Id == receiptId && r.TransactionId == transactionId)).DeletedCount > 0;
 
     public async Task<(decimal totalRevenue, decimal totalExpenses, decimal totalProfit, List<PlatformStat> platformStats, List<ExtraExpense> expenses, List<Transaction> transactions)> GetFinanceSummaryAsync()
     {
