@@ -28,6 +28,8 @@ public class CheckoutController : ControllerBase
     private readonly MerchOrderService _merchOrders;
     private readonly IWebHostEnvironment _environment;
 
+    private readonly OwnerAlertService _alerts;
+
     public CheckoutController(
         MongoDbService mongoDbService,
         IConfiguration configuration,
@@ -38,8 +40,10 @@ public class CheckoutController : ControllerBase
         InPersonCheckoutService inPersonCheckout,
         StripePayoutService stripePayout,
         MerchOrderService merchOrders,
-        IWebHostEnvironment environment)
+        IWebHostEnvironment environment,
+        OwnerAlertService alerts)
     {
+        _alerts = alerts;
         _stripePayout = stripePayout;
         _merchOrders = merchOrders;
         _environment = environment;
@@ -820,6 +824,7 @@ public class CheckoutController : ControllerBase
             }
 
             // Send notification to seller
+            _ = _alerts.OrderAsync(order, shippingAddress.FullName);
             _ = _emailService.SendNewOrderNotificationToSellerAsync(
                 order.Id!,
                 itemsForEmail,
@@ -1376,6 +1381,7 @@ public class CheckoutController : ControllerBase
             }
 
             // Send notification to seller
+            _ = _alerts.OrderAsync(order, shippingAddress.FullName);
             _ = _emailService.SendNewOrderNotificationToSellerAsync(
                 order.Id!,
                 itemsForEmail,
@@ -1752,6 +1758,7 @@ public class CheckoutController : ControllerBase
             }
 
             // Send notification to seller
+            _ = _alerts.OrderAsync(order, shippingAddress.FullName);
             _ = _emailService.SendNewOrderNotificationToSellerAsync(
                 order.Id!,
                 itemsForEmail,

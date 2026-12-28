@@ -201,7 +201,7 @@ fly deploy --app guitar-price-api-dev  # Development
 
 | Location | Secrets Stored |
 |----------|---------------|
-| **Fly.io** | `MongoDb__ConnectionString`, `Stripe__SecretKey`, `Stripe__WebhookSecret`, `FrontendUrl` (Stripe success/cancel redirects are built from this) |
+| **Fly.io** | `MongoDb__ConnectionString`, `Stripe__SecretKey`, `Stripe__WebhookSecret`, `FrontendUrl` (Stripe success/cancel redirects are built from this), `Push__PublicKey`, `Push__PrivateKey`, `Brief__Key` (see `docs/daily-brief.md`) |
 | **GitHub Actions** | `MONGODB_CONNECTION_STRING`, `REVERB_API_KEY` |
 | **Vercel** | `NEXT_PUBLIC_API_BASE_URL` (in .env.production) |
 

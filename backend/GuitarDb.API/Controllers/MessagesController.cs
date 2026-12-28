@@ -24,13 +24,17 @@ public class MessagesController : ControllerBase
     private readonly ReservationService _reservationService;
     private static readonly TimeSpan OfferExpiration = TimeSpan.FromHours(48);
 
+    private readonly OwnerAlertService _alerts;
+
     public MessagesController(
         MongoDbService mongoDbService,
         EmailService emailService,
         ILogger<MessagesController> logger,
         IFileStorageService fileStorage,
-        ReservationService reservationService)
+        ReservationService reservationService,
+        OwnerAlertService alerts)
     {
+        _alerts = alerts;
         _mongoDbService = mongoDbService;
         _emailService = emailService;
         _logger = logger;
@@ -251,6 +255,10 @@ public class MessagesController : ControllerBase
         {
             await LogMessageSentAsync(userId, listing, request.ListingId);
             await NotifyGuestSellerAsync(listing, userId, sender?.FullName, preview, conversation.Id!);
+            _ = _alerts.RaiseAsync(OwnerAlertType.Message, $"message:{message.Id}",
+                $"Message from {sender?.FullName ?? "a customer"}",
+                listing != null ? $"{preview} (about {listing.ListingTitle})" : preview,
+                $"/messages/{conversation.Id}", tag: $"conversation:{conversation.Id}");
         }
 
         return Ok(new MessageDto
@@ -397,6 +405,10 @@ public class MessagesController : ControllerBase
         {
             await LogMessageSentAsync(userId, listing, request.ListingId);
             await NotifyGuestSellerAsync(listing, userId, sender?.FullName, preview, conversation.Id!);
+            _ = _alerts.RaiseAsync(OwnerAlertType.Message, $"message:{message.Id}",
+                $"Message from {sender?.FullName ?? "a customer"}",
+                listing != null ? $"{preview} (about {listing.ListingTitle})" : preview,
+                $"/messages/{conversation.Id}", tag: $"conversation:{conversation.Id}");
         }
 
         return Ok(new MessageDto
@@ -688,6 +700,7 @@ public class MessagesController : ControllerBase
 
         if (isBuyer)
         {
+            RaiseOfferAlert(message.Id!, $"New offer: ${request.OfferAmount:N0}", listing, conversationId);
             await _mongoDbService.LogActivityAsync(userId, "offer_made",
                 $"Offered ${request.OfferAmount:N0} on {listing?.ListingTitle ?? "a listing"}", conversation.ListingId);
         }
@@ -732,7 +745,7 @@ public class MessagesController : ControllerBase
         var acceptedAmount = conversation.ActiveOfferAmount ?? 0;
 
         // Create accept message
-        await _mongoDbService.CreateMessageAsync(new Message
+        var accepted = await _mongoDbService.CreateMessageAsync(new Message
         {
             ConversationId = conversationId,
             SenderId = userId,
@@ -854,6 +867,7 @@ public class MessagesController : ControllerBase
 
         if (isBuyer)
         {
+            RaiseOfferAlert(accepted.Id!, $"Offer accepted: ${acceptedAmount:N0}", listing, conversationId);
             await _mongoDbService.LogActivityAsync(userId, "offer_accepted",
                 $"Accepted the shop's ${acceptedAmount:N0} offer on {listing?.ListingTitle ?? "a listing"}", conversation.ListingId);
         }
@@ -899,7 +913,7 @@ public class MessagesController : ControllerBase
             ? $"Declined offer of ${declinedAmount:N0}"
             : $"Declined offer of ${declinedAmount:N0}: {request.Reason}";
 
-        await _mongoDbService.CreateMessageAsync(new Message
+        var declined = await _mongoDbService.CreateMessageAsync(new Message
         {
             ConversationId = conversationId,
             SenderId = userId,
@@ -938,6 +952,7 @@ public class MessagesController : ControllerBase
 
         if (isBuyer)
         {
+            RaiseOfferAlert(declined.Id!, $"Your ${declinedAmount:N0} offer was declined", listing, conversationId);
             await _mongoDbService.LogActivityAsync(userId, "offer_declined",
                 $"Declined the shop's ${declinedAmount:N0} offer on {listing?.ListingTitle ?? "a listing"}", conversation.ListingId);
         }
@@ -1003,7 +1018,7 @@ public class MessagesController : ControllerBase
         });
 
         // Create new offer message
-        await _mongoDbService.CreateMessageAsync(new Message
+        var counter = await _mongoDbService.CreateMessageAsync(new Message
         {
             ConversationId = conversationId,
             SenderId = userId,
@@ -1043,6 +1058,7 @@ public class MessagesController : ControllerBase
 
         if (isBuyer)
         {
+            RaiseOfferAlert(counter.Id!, $"Counter offer: ${request.OfferAmount:N0}", listing, conversationId);
             await _mongoDbService.LogActivityAsync(userId, "offer_countered",
                 $"Countered ${previousAmount:N0} with ${request.OfferAmount:N0} on {listing?.ListingTitle ?? "a listing"}",
                 conversation.ListingId);
@@ -1050,6 +1066,10 @@ public class MessagesController : ControllerBase
 
         return Ok(new { success = true, newOfferAmount = request.OfferAmount });
     }
+
+    private void RaiseOfferAlert(string messageId, string title, MyListing? listing, string conversationId) =>
+        _ = _alerts.RaiseAsync(OwnerAlertType.Offer, $"offer:{messageId}", title,
+            listing?.ListingTitle ?? "A listing", $"/messages/{conversationId}", tag: $"conversation:{conversationId}");
 
     private Task LogMessageSentAsync(string userId, MyListing? listing, string? listingId)
     {

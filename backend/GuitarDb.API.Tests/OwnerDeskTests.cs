@@ -1,0 +1,229 @@
+using GuitarDb.API.Controllers;
+using GuitarDb.API.Models;
+using GuitarDb.API.Models.Reverb;
+using GuitarDb.API.Services;
+using MongoDB.Bson;
+
+namespace GuitarDb.API.Tests;
+
+public class OwnerDeskTests
+{
+    private static readonly DateTime Now = new(2026, 12, 28, 15, 0, 0, DateTimeKind.Utc);
+
+    private static ReverbOrder Bought(string status, string number = "271001", string title = "Fender Lincoln Brewster Stratocaster 2019 - Present - Aztec Gold") => new()
+    {
+        OrderNumber = number,
+        Title = title,
+        Status = status,
+        CreatedAt = Now.AddDays(-10),
+        Total = new() { AmountCents = 145050, Currency = "USD" }
+    };
+
+    private static MyListing Listed(string title, DateTime at, string? sellerId = null) => new()
+    {
+        Id = ObjectId.GenerateNewId(at).ToString(), ListingTitle = title, Price = 1999m, SellerId = sellerId,
+        ScrapedAt = Now
+    };
+
+    /// <summary>The row the scraper opens for a new listing: its asking price stands in for the cost.</summary>
+    private static Transaction Placeholder(MyListing listing) => new()
+    {
+        ListingId = listing.Id, TransactionType = "for_sale", PurchasePrice = listing.Price,
+        CreatedAt = Now.AddDays(-1), UpdatedAt = Now.AddDays(-1)
+    };
+
+    private static List<string> Keys(params ShopPurchase[] purchases) =>
+        OwnerTaskRules.FromPurchases(purchases).Select(t => t.Key).ToList();
+
+    // ---- Purchases ----
+
+    [Fact]
+    public void A_guitar_on_its_way_is_received_first_and_listed_once_it_is_here()
+    {
+        Assert.Equal(["reverb:271001:receive"], Keys(PurchaseRules.FromReverb(Bought("shipped"))!));
+        Assert.Equal(["reverb:271001:prep", "reverb:271001:list"], Keys(PurchaseRules.FromReverb(Bought("received"))!));
+    }
+
+    [Fact]
+    public void An_unpaid_order_or_a_part_is_not_a_guitar_bought()
+    {
+        Assert.Null(PurchaseRules.FromReverb(Bought("unpaid")));
+        Assert.Null(PurchaseRules.FromReverb(Bought("paid", title: "Fender Stratocaster neck only")));
+        Assert.True(PurchaseRules.FromReverb(Bought("refunded"))!.Cancelled);
+    }
+
+    [Fact]
+    public void The_same_order_from_the_api_and_an_email_is_one_purchase()
+    {
+        var email = PurchaseRules.FromEmail(new BriefPurchase("reverb", "#271001", "Fender Strat"), Now)!;
+
+        Assert.Equal(PurchaseRules.FromReverb(Bought("paid"))!.Key, email.Key);
+    }
+
+    [Fact]
+    public void An_email_purchase_needs_an_order_number()
+    {
+        Assert.Null(PurchaseRules.FromEmail(new BriefPurchase("Gear Exchange", "", "Fender Strat"), Now));
+        Assert.Null(PurchaseRules.FromEmail(new BriefPurchase("Gear Exchange", "a:b", "Fender Strat"), Now));
+        Assert.Equal("gear-exchange:475100", PurchaseRules.FromEmail(new BriefPurchase("Gear Exchange", "475100", "Fender Strat"), Now)!.Key);
+    }
+
+    [Fact]
+    public void A_listing_is_matched_to_the_purchase_it_came_from()
+    {
+        var purchase = PurchaseRules.FromReverb(Bought("received"))!;
+        var mine = Listed("Fender Lincoln Brewster Signature Stratocaster 2021 - Aztec Gold w/ OHSC", Now.AddDays(-1));
+        var others = new[]
+        {
+            Listed("Gibson Les Paul Studio 2021 - Aztec Gold", Now.AddDays(-1)),
+            Listed("Fender Lincoln Brewster Stratocaster - Aztec Gold", Now.AddDays(-40)), // here before it was bought
+            Listed("Fender Lincoln Brewster Stratocaster - Aztec Gold", Now.AddDays(-1), sellerId: "guest")
+        };
+
+        Assert.Equal(mine.Id, Assert.Single(PurchaseRules.Match([purchase], [mine, .. others])).Listing.Id);
+    }
+
+    [Fact]
+    public void Two_alike_guitars_are_not_guessed_at_but_only_one_is_still_to_list()
+    {
+        var one = PurchaseRules.FromReverb(Bought("received", "271001"))!;
+        var two = PurchaseRules.FromReverb(Bought("received", "271002"))!;
+        var listing = Listed("Fender Lincoln Brewster Stratocaster - Aztec Gold", Now.AddDays(-1));
+
+        Assert.Empty(PurchaseRules.Match([one, two], [listing]));
+        Assert.Single(PurchaseRules.NotYetListed([one, two], [listing], []));
+    }
+
+    [Fact]
+    public void Different_years_are_different_guitars()
+    {
+        Assert.False(PurchaseRules.IsSameGuitar("Gibson SG Standard 2004 Cherry", "Gibson SG Standard 2021 Cherry"));
+        Assert.True(PurchaseRules.IsSameGuitar("Gibson SG Standard 2012 - 2018 Cherry", "Gibson SG Standard 2015 Cherry"));
+    }
+
+    [Fact]
+    public void A_guitar_the_books_say_is_sold_needs_no_listing()
+    {
+        var purchase = PurchaseRules.FromReverb(Bought("received"))!;
+
+        Assert.Empty(PurchaseRules.NotYetListed([purchase], [],
+            [new Transaction { TransactionType = "sold", PurchaseReference = "271001, 4417" }]));
+        Assert.Single(PurchaseRules.NotYetListed([purchase], [],
+            [new Transaction { TransactionType = "sold", PurchaseReference = "9271001" }]));
+    }
+
+    // ---- Finances ----
+
+    [Fact]
+    public void A_new_row_gets_the_purchase_and_its_real_cost()
+    {
+        var listing = Listed("Fender Lincoln Brewster Stratocaster", Now);
+
+        var fill = PurchaseRules.Plan(PurchaseRules.FromReverb(Bought("received"))!, Placeholder(listing), listing);
+
+        Assert.Equal(new PurchaseFill(new DateTime(2026, 12, 18, 0, 0, 0, DateTimeKind.Utc), "Reverb", "271001", 1450.50m), fill);
+    }
+
+    [Fact]
+    public void Figures_the_owner_entered_are_never_replaced()
+    {
+        var listing = Listed("Fender Lincoln Brewster Stratocaster", Now);
+        var purchase = PurchaseRules.FromReverb(Bought("received"))!;
+
+        var typed = Placeholder(listing);
+        typed.PurchasePrice = 1490m;
+        Assert.Null(PurchaseRules.Plan(purchase, typed, listing).Cost);
+
+        // Saved by hand at the same figure as the asking price.
+        var confirmed = Placeholder(listing);
+        confirmed.UpdatedAt = confirmed.CreatedAt.AddHours(1);
+        Assert.Null(PurchaseRules.Plan(purchase, confirmed, listing).Cost);
+
+        var sold = Placeholder(listing);
+        sold.TransactionType = "sold";
+        Assert.Null(PurchaseRules.Plan(purchase, sold, listing).Cost);
+
+        var elsewhere = Placeholder(listing);
+        elsewhere.PurchaseReference = "475100";
+        Assert.True(PurchaseRules.Plan(purchase, elsewhere, listing).IsEmpty);
+    }
+
+    // ---- The board ----
+
+    private static OwnerTask Saved(string key, string status = OwnerTaskStatus.Todo, bool auto = false, bool dismissed = false) =>
+        new() { Key = key, Title = key, Status = status, AutoFinished = auto, Dismissed = dismissed, Source = OwnerTaskSource.Shop };
+
+    [Fact]
+    public void The_board_follows_the_shop()
+    {
+        var plan = OwnerTaskRules.Plan(
+            [new("order:1", "Ship", "/"), new("order:2", "Ship", "/"), new("order:3", "Ship", "/"), new("order:4", "Ship", "/")],
+            [
+                Saved("order:2", OwnerTaskStatus.Done, auto: true), // ticked off by the shop, needed again
+                Saved("order:3", OwnerTaskStatus.Done),             // ticked off by the owner
+                Saved("order:4", dismissed: true),                  // deleted by the owner
+                Saved("order:5")                                    // shipped since
+            ]);
+
+        Assert.Equal(["order:1"], plan.Add.Select(t => t.Key));
+        Assert.Equal(["order:2"], plan.Reopen.Select(t => t.Key!));
+        Assert.Equal(["order:5"], plan.Finish.Select(t => t.Key!));
+    }
+
+    [Fact]
+    public void Reverb_being_down_does_not_tick_off_its_parcels()
+    {
+        var plan = OwnerTaskRules.Plan([], [Saved("reverb-sale:9"), Saved("order:5")], new HashSet<string> { "reverb-sale" });
+
+        Assert.Equal(["order:5"], plan.Finish.Select(t => t.Key!));
+    }
+
+    [Theory]
+    [InlineData("271001", true)]
+    [InlineData("#271001", true)]
+    [InlineData("27100", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void An_emailed_order_the_shop_already_follows_is_not_added_again(string? reference, bool covered) =>
+        Assert.Equal(covered, OwnerTaskRules.IsCovered(reference, ["reverb:271001:list", "order:1"]));
+
+    [Fact]
+    public void An_order_needs_shipping_until_it_has_tracking()
+    {
+        var order = new Order { Status = "completed", OrderType = OrderType.Sale, CreatedAt = Now.AddDays(-1) };
+        Assert.True(OwnerTaskRules.NeedsShipping(order, Now));
+
+        order.TrackingNumber = "1Z";
+        Assert.False(OwnerTaskRules.NeedsShipping(order, Now));
+    }
+
+    [Theory]
+    [InlineData("2026-12-28T15:00:00Z", "2026-12-31")] // Monday
+    [InlineData("2026-12-25T15:00:00Z", "2026-12-30")] // Friday: the weekend does not count
+    [InlineData("2026-12-29T03:00:00Z", "2026-12-31")] // still Monday evening in Ohio
+    public void Shipping_is_due_in_three_business_days(string paid, string due) =>
+        Assert.Equal(due, OwnerTaskRules.ShipBy(DateTime.Parse(paid).ToUniversalTime()));
+
+    // ---- The brief ----
+
+    [Theory]
+    [InlineData("ein", "brief:ein")]
+    [InlineData("brief:ein", "brief:ein")]
+    [InlineData("order:65f", "brief:order-65f")] // cannot reach a shop task
+    [InlineData("!!", null)]
+    [InlineData(null, null)]
+    public void Every_key_claude_sends_stays_under_brief(string? given, string? key) =>
+        Assert.Equal(key, OwnerDeskService.KeyFor(given));
+
+    [Fact]
+    public void The_brief_is_closed_without_the_right_key()
+    {
+        var key = new string('k', 40);
+        Assert.True(BriefController.IsKey(key, key));
+        Assert.False(BriefController.IsKey("", key));
+        Assert.False(BriefController.IsKey("wrong", key));
+        Assert.False(BriefController.IsKey("", ""));
+        Assert.False(BriefController.IsKey("", null));
+        Assert.False(BriefController.IsKey("short", "short"));
+    }
+}

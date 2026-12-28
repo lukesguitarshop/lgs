@@ -37,6 +37,8 @@ G:\Projects\lgs\
 | `Controllers/MessagesController.cs` | Messaging and offer management (requires auth) |
 | `Controllers/MessagesController.cs` | Direct messaging to admin (requires auth); regular users can only message admin |
 | `Controllers/CartController.cs` | Pending cart items from accepted offers (requires auth) |
+| `Controllers/AdminDeskController.cs` | The owner's alerts, pop-up devices, task board and latest brief (admin auth) |
+| `Controllers/BriefController.cs` | The two calls the daily Claude brief makes (own key). See `docs/daily-brief.md` |
 | `Controllers/ActivityController.cs` | Records client-side user activity events (add-to-cart) via POST /api/activity (requires auth) |
 
 ### Models
@@ -65,6 +67,9 @@ G:\Projects\lgs\
 | `Services/AuthService.cs` | JWT token generation/validation, password hashing (BCrypt) |
 | `Services/EmailService.cs` | Email notifications for offers and messages (SMTP) |
 | `Services/MongoDbService.cs` | MongoDB operations for listings, orders, users, pending cart items (includes GetAdminUserAsync, CreatePendingCartItemAsync, GetPendingCartItemsByUserAsync, DeletePendingCartItemByListingAsync) |
+| `Services/OwnerDeskService.cs` | Every 10 minutes: reads Reverb purchases, fills their finance rows, keeps the task board in step. Also serves the daily brief |
+| `Services/OwnerAlertService.cs` | Records an owner alert, sends pop-ups (`WebPush.cs`) and, where none exists, an email |
+| `Services/OwnerTaskRules.cs`, `Services/PurchaseRules.cs` | The rules behind the tasks, and matching purchases to listings and transactions |
 | `Services/ScraperService.cs` | Reverb API integration and scraper orchestration (for production deployment) |
 
 ### Helpers
@@ -172,6 +177,7 @@ GET    /api/admin/users/{id}/activity - Get recent activity feed for a user (req
 | `/about` | `app/about/page.tsx` | About page |
 | `/reviews` | `app/reviews/page.tsx` | Customer reviews with filtering and stats |
 | `/admin` | `app/admin/page.tsx` | Admin portal with scraper, offers, messages, listings, orders management (requires isAdmin via AuthContext) |
+| `/admin/tasks` | `app/admin/tasks/page.tsx` | Task board with the daily brief on top (requires isAdmin) |
 | `/profile` | `app/profile/page.tsx` | User profile with info, quick links, order history |
 | `/profile/edit` | `app/profile/edit/page.tsx` | Edit profile form (name, password) |
 | `/favorites` | `app/favorites/page.tsx` | User favorites list with remove functionality |
@@ -246,6 +252,11 @@ GET    /api/admin/users/{id}/activity - Get recent activity feed for a user (req
 | `pending_cart_items` | Locked cart items from accepted offers | `user_id_idx`, `expires_at_idx` (TTL) |
 | `password_reset_tokens` | Password reset tokens | `token_idx` (unique), `expires_at_idx` (TTL) |
 | `email_verification_tokens` | Email verification tokens | `token_idx` (unique), `expires_at_idx` (TTL) |
+| `owner_alerts` | What the admin bell shows | `key_idx` (unique), `created_ttl_idx` (TTL, 180 days) |
+| `owner_push_devices` | Browsers with pop-ups on | `endpoint_idx` (unique) |
+| `owner_tasks` | The owner's task board | `key_idx` (unique, sparse) |
+| `shop_purchases` | Guitars bought, from Reverb's API or an email | `_id` is shop and order number |
+| `daily_briefs` | One brief per day | `_id` is the day |
 | `user_activities` | Per-user activity feed (login, add_to_cart, favorite, unfavorite, order_placed) shown in admin user page | `user_created_idx` (compound), `activity_ttl_idx` (TTL, 180 days) |
 
 ### Order Schema

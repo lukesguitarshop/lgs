@@ -58,6 +58,13 @@ builder.Services.AddSingleton<PromoService>();
 // Register EmailService
 builder.Services.AddSingleton<EmailService>();
 
+// The owner's alerts (bell, pop-ups), task board and daily brief.
+builder.Services.AddSingleton<OwnerDeskStore>();
+builder.Services.AddHttpClient<WebPushSender>(client => client.Timeout = TimeSpan.FromSeconds(10));
+builder.Services.AddSingleton<OwnerAlertService>();
+builder.Services.AddSingleton<OwnerDeskService>();
+builder.Services.AddHostedService<OwnerDeskSyncService>();
+
 // Register ReservationService — shared enforcement + balance calculation for holds,
 // trade-ins and accepted offers. Single source of truth for "who is this promised to".
 builder.Services.AddSingleton<ReservationService>();

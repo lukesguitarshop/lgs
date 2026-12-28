@@ -924,6 +924,20 @@ public class EmailService
         await SendEmailAsync(_sellerEmail, subject, body);
     }
 
+    /// <summary>
+    /// Tells the owner about an event that has no email of its own (a Reverb sale, say), so
+    /// the inbox holds every alert and the daily brief can read them there.
+    /// </summary>
+    public async Task SendOwnerAlertAsync(string title, string text, string path)
+    {
+        if (!_isEnabled || string.IsNullOrEmpty(_sellerEmail)) return;
+        var body = $@"
+<h2>{E(title)}</h2>
+<p>{E(text)}</p>
+<p><a href=""{E($"{_frontendUrl}{path}")}"" style=""{ButtonStyle}"">Open in admin</a></p>";
+        await SendEmailAsync(_sellerEmail, title, body);
+    }
+
     public async Task SendTradeInSubmittedAsync(string toEmail, string requestId, string brand, string model)
     {
         if (!_isEnabled || string.IsNullOrEmpty(toEmail)) return;

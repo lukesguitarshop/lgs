@@ -27,13 +27,17 @@ public class InPersonCheckoutService
     private readonly IConfiguration _configuration;
     private readonly ILogger<InPersonCheckoutService> _logger;
 
+    private readonly OwnerAlertService _alerts;
+
     public InPersonCheckoutService(
         MongoDbService mongoDbService,
         EmailService emailService,
         StripePayoutService stripePayout,
         IConfiguration configuration,
-        ILogger<InPersonCheckoutService> logger)
+        ILogger<InPersonCheckoutService> logger,
+        OwnerAlertService alerts)
     {
+        _alerts = alerts;
         _stripePayout = stripePayout;
         _mongoDbService = mongoDbService;
         _emailService = emailService;
@@ -326,6 +330,7 @@ public class InPersonCheckoutService
                 addressFormatted);
         }
 
+        _ = _alerts.OrderAsync(order, order.BuyerName ?? "Walk-in buyer");
         _ = _emailService.SendNewOrderNotificationToSellerAsync(
             order.Id!,
             items,

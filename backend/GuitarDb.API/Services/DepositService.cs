@@ -17,12 +17,16 @@ public class DepositService
     private readonly EmailService _emailService;
     private readonly ILogger<DepositService> _logger;
 
+    private readonly OwnerAlertService _alerts;
+
     public DepositService(
         MongoDbService mongoDbService,
         ReservationService reservationService,
         EmailService emailService,
-        ILogger<DepositService> logger)
+        ILogger<DepositService> logger,
+        OwnerAlertService alerts)
     {
+        _alerts = alerts;
         _mongoDbService = mongoDbService;
         _reservationService = reservationService;
         _emailService = emailService;
@@ -191,6 +195,9 @@ public class DepositService
                 reservation.BalanceDue, reservation.DepositRefundable, reservation.ExpiresAt);
         }
 
+        _ = _alerts.RaiseAsync(OwnerAlertType.Order, $"deposit:{order.Id}",
+            $"Deposit received: ${order.TotalAmount:N2}",
+            $"{listing.ListingTitle} — {user?.FullName ?? "Unknown"}", $"/admin/reservations/{reservation.Id}");
         await _emailService.SendDepositPaidAdminNotificationAsync(
             listing.ListingTitle,
             user?.FullName ?? "Unknown",

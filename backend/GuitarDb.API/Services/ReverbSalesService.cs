@@ -24,13 +24,17 @@ public class ReverbSalesService
     // The tab and the background run can overlap; one at a time, so no buyer is emailed twice.
     private readonly SemaphoreSlim _gate = new(1, 1);
 
+    private readonly OwnerAlertService _alerts;
+
     public ReverbSalesService(
         ReverbOrdersClient client,
         MongoDbService mongoDbService,
         EmailService emailService,
         IConfiguration configuration,
-        ILogger<ReverbSalesService> logger)
+        ILogger<ReverbSalesService> logger,
+        OwnerAlertService alerts)
     {
+        _alerts = alerts;
         _client = client;
         _mongoDbService = mongoDbService;
         _emailService = emailService;
@@ -63,6 +67,7 @@ public class ReverbSalesService
     public async Task<Dictionary<string, Transaction>> ApplyAsync(IReadOnlyCollection<ReverbOrder> orders)
     {
         var result = new Dictionary<string, Transaction>();
+        if (Enabled) await TellOwnerAsync(orders);
         var itemIds = orders.SelectMany(ReverbSaleRules.ItemIds).Distinct().ToList();
         if (itemIds.Count == 0) return result;
 
@@ -100,6 +105,21 @@ public class ReverbSalesService
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Alerts for sales just paid, whether or not the guitar is on the site. Older ones are
+    /// skipped so that turning this on does not announce a month of sales; the alert's key
+    /// keeps the later runs of the same day quiet.
+    /// </summary>
+    private async Task TellOwnerAsync(IEnumerable<ReverbOrder> orders)
+    {
+        foreach (var order in orders.Where(o => ReverbSaleRules.IsNewSale(o, DateTime.UtcNow)))
+        {
+            await _alerts.RaiseAsync(OwnerAlertType.Order, $"reverb:{order.OrderNumber}",
+                $"Sold on Reverb: ${order.AmountProduct?.Value ?? order.Total?.Value:N0}",
+                $"{order.Title} — {order.BuyerName}", "/admin?tab=orders", email: true);
+        }
     }
 
     private async Task<Transaction?> SettleAsync(ReverbOrder order, MyListing listing)
@@ -219,6 +239,10 @@ public static class ReverbSaleRules
         IsSold(order)
         && !string.IsNullOrEmpty(order.OrderNumber)
         && order.CreatedAt.UtcDateTime >= MongoDbService.StripePayoutFillStart;
+
+    /// <summary>A standing sale paid within the last day.</summary>
+    public static bool IsNewSale(ReverbOrder order, DateTime now) =>
+        Counts(order) && (order.PaidAt ?? order.CreatedAt).UtcDateTime >= now.AddDays(-1);
 
     /// <summary>The order's listing id, from its API link and its reverb.com/item link.</summary>
     public static IEnumerable<string> ItemIds(ReverbOrder order)

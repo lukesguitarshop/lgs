@@ -19,9 +19,13 @@ public class TradeInsController : ControllerBase
     private readonly ILogger<TradeInsController> _logger;
     private readonly IFileStorageService _fileStorage;
 
+    private readonly OwnerAlertService _alerts;
+
     public TradeInsController(MongoDbService mongoDbService, EmailService emailService,
-        ILogger<TradeInsController> logger, IFileStorageService fileStorage)
+        ILogger<TradeInsController> logger, IFileStorageService fileStorage,
+        OwnerAlertService alerts)
     {
+        _alerts = alerts;
         _mongoDbService = mongoDbService;
         _emailService = emailService;
         _logger = logger;
@@ -137,6 +141,10 @@ public class TradeInsController : ControllerBase
 
         // Fire-and-forget email notifications
         _ = _emailService.SendTradeInSubmittedAsync(tradeIn.Email, tradeIn.Id!, tradeIn.Brand, tradeIn.Model);
+        _ = _alerts.RaiseAsync(OwnerAlertType.TradeIn, $"trade-in:{tradeIn.Id}:submitted",
+            $"New trade-in: {tradeIn.Brand} {tradeIn.Model}",
+            $"{tradeIn.Condition}, {tradeIn.Photos.Count} photos. Told to expect an offer within 24 hours.",
+            $"/admin/trade-ins/{tradeIn.Id}");
         _ = _emailService.SendTradeInSubmittedAdminAsync(tradeIn.Id!, tradeIn.Brand, tradeIn.Model,
             tradeIn.Condition, tradeIn.Photos.Count, tradeIn.Email);
 
@@ -163,6 +171,9 @@ public class TradeInsController : ControllerBase
 
         req.Status = TradeInStatus.Cancelled;
         await _mongoDbService.UpdateTradeInRequestAsync(req);
+        _ = _alerts.RaiseAsync(OwnerAlertType.TradeIn, $"trade-in:{req.Id}:cancelled",
+            $"Trade-in cancelled: {req.Brand} {req.Model}", "The customer cancelled it.",
+            $"/admin/trade-ins/{req.Id}", email: true);
         return Ok(MapToDto(req));
     }
 
@@ -218,6 +229,12 @@ public class TradeInsController : ControllerBase
         req.Status = TradeInStatus.Accepted;
         await _mongoDbService.UpdateTradeInRequestAsync(req);
 
+        _ = _alerts.RaiseAsync(OwnerAlertType.TradeIn, $"trade-in:{req.Id}:accepted:{active.CreatedAt.Ticks}",
+            $"Trade-in accepted: {req.Brand} {req.Model}",
+            request.Type == TradeInOfferType.Cash
+                ? $"They took the ${active.CashOffer:N0} cash offer."
+                : $"They took the ${active.StoreCreditOffer:N0} store credit offer.",
+            $"/admin/trade-ins/{req.Id}", email: true);
         _ = _emailService.SendTradeInAcceptedShippingInstructionsAsync(req.Email, req.Id!, req.Brand, req.Model);
         return Ok(MapToDto(req));
     }
@@ -283,6 +300,9 @@ public class TradeInsController : ControllerBase
         req.Status = TradeInStatus.Declined;
         await _mongoDbService.UpdateTradeInRequestAsync(req);
 
+        _ = _alerts.RaiseAsync(OwnerAlertType.TradeIn, $"trade-in:{req.Id}:declined:{active.CreatedAt.Ticks}",
+            $"Trade-in offer declined: {req.Brand} {req.Model}", "The customer turned the offer down.",
+            $"/admin/trade-ins/{req.Id}");
         _ = _emailService.SendTradeInDeclinedAdminAsync(req.Brand, req.Model, req.Email);
         return Ok(MapToDto(req));
     }

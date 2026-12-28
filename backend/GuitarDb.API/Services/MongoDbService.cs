@@ -3922,6 +3922,24 @@ public class MongoDbService
         return result.ModifiedCount > 0;
     }
 
+    /// <summary>
+    /// Writes a purchase's details onto its transaction, provided nothing has touched the row
+    /// since it was read. Revenue, profit and the sale date are never part of this.
+    /// </summary>
+    public async Task<bool> ApplyPurchaseAsync(Transaction txn, PurchaseFill fill)
+    {
+        var update = Builders<Transaction>.Update.Set(t => t.UpdatedAt, DateTime.UtcNow);
+        if (fill.PurchaseDate != null) update = update.Set(t => t.PurchaseDate, fill.PurchaseDate);
+        if (fill.Source != null) update = update.Set(t => t.PurchaseSource, fill.Source);
+        if (fill.Reference != null) update = update.Set(t => t.PurchaseReference, fill.Reference);
+        // A cost worked out from a matched title deserves a glance.
+        if (fill.Cost != null) update = update.Set(t => t.PurchasePrice, fill.Cost).Set(t => t.NeedsReview, true);
+
+        var result = await _transactionsCollection.UpdateOneAsync(
+            t => t.Id == txn.Id && t.UpdatedAt == txn.UpdatedAt, update);
+        return result.ModifiedCount > 0;
+    }
+
     public async Task CreateTransactionAsync(Transaction transaction) =>
         await _transactionsCollection.InsertOneAsync(transaction);
 

@@ -9,6 +9,7 @@ import {
   ChartNoAxesColumn,
   Clipboard,
   CreditCard,
+  ListChecks,
   MessageSquare,
   Package,
   Receipt,
@@ -78,6 +79,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
   {
     label: 'Operations',
     items: [
+      { id: 'tasks', label: 'Tasks', icon: ListChecks, href: '/admin/tasks' },
       op('listings', 'Listings', Package),
       op('messages', 'Messages', MessageSquare, { badge: 'messages' }),
       op('offers', 'Offers', Tag, { badge: 'offers' }),

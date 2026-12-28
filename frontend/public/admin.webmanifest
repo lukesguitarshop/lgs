@@ -1,0 +1,13 @@
+{
+  "name": "Luke's Guitar Shop Admin",
+  "short_name": "LGS Admin",
+  "id": "/admin",
+  "start_url": "/admin/tasks",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#FFFFF3",
+  "theme_color": "#020E1C",
+  "icons": [
+    { "src": "/images/logo-square.png", "sizes": "600x600", "type": "image/png" }
+  ]
+}

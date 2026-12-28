@@ -29,10 +29,19 @@ public class ReverbOrdersClient
     private string BaseUrl => _configuration["ReverbApi:BaseUrl"] ?? "https://api.reverb.com/api";
 
     /// <summary>One page of sales, newest first. Throws <see cref="ReverbOrdersException"/> when Reverb refuses.</summary>
-    public async Task<ReverbOrdersResponse> GetOrdersAsync(
-        bool awaitingShipment, int page, int perPage, DateTime? updatedSince = null, CancellationToken cancellationToken = default)
+    public Task<ReverbOrdersResponse> GetOrdersAsync(
+        bool awaitingShipment, int page, int perPage, DateTime? updatedSince = null, CancellationToken cancellationToken = default) =>
+        GetPageAsync(awaitingShipment ? "selling/awaiting_shipment" : "selling/all", page, perPage, updatedSince, cancellationToken);
+
+    /// <summary>One page of what the shop bought on Reverb, in the same shape as its sales.</summary>
+    public Task<ReverbOrdersResponse> GetPurchasesAsync(
+        int page, int perPage, DateTime? updatedSince = null, CancellationToken cancellationToken = default) =>
+        GetPageAsync("buying/all", page, perPage, updatedSince, cancellationToken);
+
+    private async Task<ReverbOrdersResponse> GetPageAsync(
+        string list, int page, int perPage, DateTime? updatedSince, CancellationToken cancellationToken)
     {
-        var url = $"{BaseUrl}/my/orders/selling/{(awaitingShipment ? "awaiting_shipment" : "all")}?page={page}&per_page={perPage}";
+        var url = $"{BaseUrl}/my/orders/{list}?page={page}&per_page={perPage}";
         if (updatedSince.HasValue)
         {
             var since = updatedSince.Value.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);

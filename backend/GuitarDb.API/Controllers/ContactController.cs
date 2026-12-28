@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using GuitarDb.API.Models;
+using GuitarDb.API.Services;
 using System.Net;
 using System.Net.Mail;
 
@@ -12,8 +14,12 @@ public class ContactController : ControllerBase
     private readonly IConfiguration _configuration;
     private readonly ILogger<ContactController> _logger;
 
-    public ContactController(IConfiguration configuration, ILogger<ContactController> logger)
+    private readonly OwnerAlertService _alerts;
+
+    public ContactController(IConfiguration configuration, ILogger<ContactController> logger,
+        OwnerAlertService alerts)
     {
+        _alerts = alerts;
         _configuration = configuration;
         _logger = logger;
     }
@@ -94,6 +100,10 @@ Reply directly to this email to respond to {request.Name} at {request.Email}",
             await client.SendMailAsync(mailMessage);
 
             _logger.LogInformation("Contact form message sent from {Email}", request.Email);
+
+            // The message itself lives in the inbox, so there is no page to open for it.
+            _ = _alerts.RaiseAsync(OwnerAlertType.Message, $"contact:{Guid.NewGuid():N}",
+                $"Contact form: {request.Subject}", $"{request.Name}: {request.Message}", "/admin");
 
             return Ok(new { message = "Message sent successfully" });
         }

@@ -1,16 +1,18 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { ArrowUpRight, CornerDownLeft, LogOut, Menu, Search, X } from 'lucide-react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { api } from '@/lib/api';
 import { useCachedState } from '@/lib/admin-cache';
 import { useAuth } from '@/contexts/AuthContext';
+import { AlertBell } from '@/components/admin/AlertBell';
 import {
   ADMIN_NAV,
   SELLER_NAV,
+  isAdminTab,
   isNavItemActive,
   setAdminTab,
   useAdminTabs,
@@ -145,9 +147,22 @@ export function AdminFrame({ children }: { children: React.ReactNode }) {
   const { isAdmin } = useAuth();
   return (
     <PortalFrame portal={ADMIN_PORTAL} enabled={isAdmin}>
+      <Suspense fallback={null}>
+        <LinkedTab />
+      </Suspense>
       {children}
     </PortalFrame>
   );
+}
+
+/** Alerts, tasks and pop-ups link to "/admin?tab=orders"; this puts that tab in front. */
+function LinkedTab() {
+  const pathname = usePathname();
+  const tab = useSearchParams().get('tab');
+  useEffect(() => {
+    if (pathname === '/admin' && isAdminTab('operations', tab)) setAdminTab('operations', tab);
+  }, [pathname, tab]);
+  return null;
 }
 
 /** The same shell around /seller routes, for a guest seller. */
@@ -170,7 +185,7 @@ function PortalFrame({ portal, enabled, children }: { portal: Portal; enabled: b
         <AdminNav portal={portal} badges={badges} />
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <AdminBar portal={portal} badges={badges} location={location} />
+        <AdminBar portal={portal} badges={badges} location={location} enabled={enabled} />
         <main className="admin-main flex-grow container mx-auto px-5 py-6 md:px-4 md:py-8">{children}</main>
       </div>
     </div>
@@ -320,7 +335,17 @@ function AdminNav({
  * with the hamburger; from 1024px up the hamburger goes (the sidebar is always there),
  * the bar turns light and the jump-to palette appears.
  */
-function AdminBar({ portal, badges, location }: { portal: Portal; badges: Badges; location: Location }) {
+function AdminBar({
+  portal,
+  badges,
+  location,
+  enabled,
+}: {
+  portal: Portal;
+  badges: Badges;
+  location: Location;
+  enabled: boolean;
+}) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const waiting = badges.messages + badges.offers;
@@ -400,6 +425,8 @@ function AdminBar({ portal, badges, location }: { portal: Portal; badges: Badges
           Ctrl K
         </kbd>
       </button>
+
+      {portal.id === 'admin' && <AlertBell enabled={enabled} />}
 
       <CommandPalette portal={portal} open={paletteOpen} onOpenChange={setPaletteOpen} />
     </div>

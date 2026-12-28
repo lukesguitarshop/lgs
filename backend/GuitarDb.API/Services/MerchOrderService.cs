@@ -45,13 +45,17 @@ public class MerchOrderService
     private readonly IConfiguration _configuration;
     private readonly ILogger<MerchOrderService> _logger;
 
+    private readonly OwnerAlertService _alerts;
+
     public MerchOrderService(
         MongoDbService mongoDbService,
         PrintfulClient printful,
         EmailService emailService,
         IConfiguration configuration,
-        ILogger<MerchOrderService> logger)
+        ILogger<MerchOrderService> logger,
+        OwnerAlertService alerts)
     {
+        _alerts = alerts;
         _mongoDbService = mongoDbService;
         _printful = printful;
         _emailService = emailService;
@@ -432,11 +436,19 @@ public class MerchOrderService
             await _mongoDbService.HoldOrderForReviewAsync(order.Id!, note);
             order.Status = "pending";
             order.AdminNotes = note;
-            _ = _emailService.SendMerchFulfillmentProblemAsync(order.Id!, order.ShippingAddress.FullName, note);
+            TellOwnerOfProblem(order, "held", note);
             return order;
         }
 
         return await SubmitToPrintfulAsync(order, buyerEmail);
+    }
+
+    /// <summary>A paid order nobody is making. One alert per kind of trouble, however often it is retried.</summary>
+    private void TellOwnerOfProblem(Order order, string kind, string reason)
+    {
+        _ = _emailService.SendMerchFulfillmentProblemAsync(order.Id!, order.ShippingAddress.FullName, reason);
+        _ = _alerts.RaiseAsync(OwnerAlertType.Order, $"merch-problem:{order.Id}:{kind}",
+            "A paid merch order is stuck", reason, "/admin/other-tools?tab=merch");
     }
 
     private void NotifyOrderPlaced(Order order, string? buyerEmail)
@@ -462,6 +474,7 @@ public class MerchOrderService
                 buyerEmail, order.Id!, rows, order.TotalAmount, address.FullName, addressFormatted);
         }
 
+        _ = _alerts.OrderAsync(order, address.FullName);
         _ = _emailService.SendNewOrderNotificationToSellerAsync(
             order.Id!, rows, order.TotalAmount, address.FullName, addressFormatted,
             "Stripe — merch, printed and shipped by Printful");
@@ -534,8 +547,7 @@ public class MerchOrderService
             printful.Status = PrintfulStatus.SubmitFailed;
             printful.Error = ex is PrintfulException ? ex.Message : "Unexpected error while sending the order to Printful.";
             _logger.LogError(ex, "Merch order {OrderId} could not be sent to Printful", order.Id);
-            _ = _emailService.SendMerchFulfillmentProblemAsync(
-                order.Id, order.ShippingAddress.FullName, printful.Error);
+            TellOwnerOfProblem(order, printful.Status, printful.Error);
         }
 
         await _mongoDbService.SetOrderPrintfulAsync(order.Id, printful);
@@ -599,8 +611,7 @@ public class MerchOrderService
         if (printful.Status != previousStatus
             && printful.Status is PrintfulStatus.Failed or PrintfulStatus.Canceled or PrintfulStatus.OnHold)
         {
-            _ = _emailService.SendMerchFulfillmentProblemAsync(
-                order.Id, order.ShippingAddress.FullName,
+            TellOwnerOfProblem(order, printful.Status,
                 $"Printful now reports this order as \"{printful.Status}\". Open it in Printful to see why.");
         }
 
