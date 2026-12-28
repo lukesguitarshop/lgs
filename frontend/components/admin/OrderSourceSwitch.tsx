@@ -1,13 +1,15 @@
+import type { BookMarketplace } from '@/lib/book-sales';
 import { Button } from '@/components/ui/button';
 
-export type OrderSource = 'shop' | 'reverb';
+export type OrderSource = 'shop' | 'reverb' | BookMarketplace;
 
 const SOURCES: { value: OrderSource; label: string }[] = [
   { value: 'shop', label: 'Shop' },
   { value: 'reverb', label: 'Reverb' },
+  { value: 'sweetwater', label: 'Sweetwater' },
 ];
 
-/** Reverb's orders are read live from Reverb, a page at a time, so they sit beside the shop's own list. */
+/** Each marketplace is its own list: Reverb's is read live from Reverb, Sweetwater's from the books. */
 export function OrderSourceSwitch({ source, onChange }: { source: OrderSource; onChange: (source: OrderSource) => void }) {
   return (
     <div className="mb-4 grid grid-cols-2 gap-2 sm:flex" role="group" aria-label="Where the orders came from">

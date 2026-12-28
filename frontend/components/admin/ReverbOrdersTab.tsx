@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Check, Copy, ExternalLink, Loader2, Receipt } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useCachedState } from '@/lib/admin-cache';
-import { formatOrderCurrency, getTrackingUrl } from '@/lib/orders';
+import { formatOrderCurrency } from '@/lib/orders';
 import {
   addressLines,
   needsFinanceCheck,
@@ -14,6 +14,7 @@ import {
   type ReverbOrderAddress,
   type ReverbOrdersPage,
 } from '@/lib/reverb-orders';
+import { TrackingNumber } from '@/components/admin/TrackingNumber';
 import { Button } from '@/components/ui/button';
 import { CopyButton } from '@/components/ui/copy-button';
 import { ResponsiveTable, type ResponsiveColumn } from '@/components/ui/responsive-table';
@@ -82,24 +83,7 @@ function Tracking({ order, onSaved }: { order: ReverbOrder; onSaved: () => void 
   const [number, setNumber] = useState('');
   const [saving, setSaving] = useState(false);
 
-  if (order.trackingNumber) {
-    const href = getTrackingUrl(order.trackingCarrier ?? '', order.trackingNumber);
-    return (
-      <div className="text-xs">
-        <p className="font-medium text-[#020E1C]">{order.trackingCarrier}</p>
-        <div className="flex items-center gap-1 font-mono text-gray-600">
-          {href ? (
-            <a href={href} target="_blank" rel="noopener noreferrer" className="break-all hover:underline">
-              {order.trackingNumber}
-            </a>
-          ) : (
-            <span className="break-all">{order.trackingNumber}</span>
-          )}
-          <CopyButton value={order.trackingNumber} label="Copy tracking number" className="md:h-6 md:w-6" />
-        </div>
-      </div>
-    );
-  }
+  if (order.trackingNumber) return <TrackingNumber carrier={order.trackingCarrier} number={order.trackingNumber} />;
   if (order.localPickup) return <span className="text-xs text-gray-500">Local pickup</span>;
   // Only a cleared order may ship.
   if (order.status !== 'paid') return <span className="text-xs text-gray-400">—</span>;
