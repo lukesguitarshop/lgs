@@ -2574,6 +2574,14 @@ public class AdminController : ControllerBase
                 profit = t.Profit,
                 trackingCarrier = t.TrackingCarrier,
                 trackingNumber = t.TrackingNumber,
+                purchaseDate = t.PurchaseDate,
+                purchaseSource = t.PurchaseSource,
+                purchaseReference = t.PurchaseReference,
+                costNotes = t.CostNotes,
+                salePrice = t.SalePrice,
+                saleFees = t.SaleFees,
+                salesTaxCollected = t.SalesTaxCollected,
+                buyerState = t.BuyerState,
                 needsReview = t.NeedsReview,
                 createdAt = t.CreatedAt,
                 updatedAt = t.UpdatedAt
@@ -2632,6 +2640,7 @@ public class AdminController : ControllerBase
                 CreatedAt = DateTime.UtcNow,
                 UpdatedAt = DateTime.UtcNow
             };
+            request.ApplyRecordsTo(transaction);
             await _mongoDbService.CreateTransactionAsync(transaction);
             return Ok(new { id = transaction.Id, message = "Transaction created" });
         }
@@ -2661,6 +2670,7 @@ public class AdminController : ControllerBase
             existing.Profit = request.Profit;
             existing.TrackingCarrier = request.TrackingCarrier;
             existing.TrackingNumber = request.TrackingNumber;
+            request.ApplyRecordsTo(existing);
             // Saving resolves the "action needed" flag set by an auto order update.
             existing.NeedsReview = false;
 
@@ -2942,6 +2952,30 @@ public class CreateTransactionRequest
     public decimal? Profit { get; set; }
     public string? TrackingCarrier { get; set; }
     public string? TrackingNumber { get; set; }
+    public DateTime? PurchaseDate { get; set; }
+    public string? PurchaseSource { get; set; }
+    public string? PurchaseReference { get; set; }
+    public string? CostNotes { get; set; }
+    public decimal? SalePrice { get; set; }
+    public decimal? SaleFees { get; set; }
+    public decimal? SalesTaxCollected { get; set; }
+    public string? BuyerState { get; set; }
+
+    /// <summary>Copies the record-keeping fields, which never affect Revenue or Profit.</summary>
+    public void ApplyRecordsTo(Transaction transaction)
+    {
+        // A calendar day, so it is stored as that day whatever zone the server runs in.
+        transaction.PurchaseDate = PurchaseDate is { } day ? DateTime.SpecifyKind(day.Date, DateTimeKind.Utc) : null;
+        transaction.PurchaseSource = Clean(PurchaseSource);
+        transaction.PurchaseReference = Clean(PurchaseReference);
+        transaction.CostNotes = Clean(CostNotes);
+        transaction.SalePrice = SalePrice;
+        transaction.SaleFees = SaleFees;
+        transaction.SalesTaxCollected = SalesTaxCollected;
+        transaction.BuyerState = Clean(BuyerState)?.ToUpperInvariant();
+    }
+
+    private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }
 
 public class CreateExtraExpenseRequest

@@ -28,6 +28,7 @@ import { ResponsiveTable, type ResponsiveColumn } from '@/components/ui/responsi
 import { CopyButton } from '@/components/ui/copy-button';
 
 const PLATFORMS = ['Reverb', 'Cash', 'PayPal', 'eBay', 'Venmo', 'Zelle', 'lukesguitarshop.com', 'Gear Exchange', 'Insurance', 'Restocking Fee'];
+const PURCHASE_SOURCES = ['Reverb', 'PayPal', 'Venmo', 'Zelle', 'Cash', 'Sweetwater', 'Gear Exchange', 'eBay', 'Guitar Center', 'Facebook', 'Trade', 'Other'];
 const CARRIERS = ['UPS', 'USPS', 'FedEx'];
 
 interface TransactionFormData {
@@ -42,6 +43,14 @@ interface TransactionFormData {
   profit: string;
   trackingCarrier: string;
   trackingNumber: string;
+  purchaseDate: string;
+  purchaseSource: string;
+  purchaseReference: string;
+  costNotes: string;
+  salePrice: string;
+  saleFees: string;
+  salesTaxCollected: string;
+  buyerState: string;
 }
 
 const emptyForm: TransactionFormData = {
@@ -56,11 +65,27 @@ const emptyForm: TransactionFormData = {
   profit: '',
   trackingCarrier: '',
   trackingNumber: '',
+  purchaseDate: '',
+  purchaseSource: '',
+  purchaseReference: '',
+  costNotes: '',
+  salePrice: '',
+  saleFees: '',
+  salesTaxCollected: '',
+  buyerState: '',
 };
 
 function formatCurrency(value: number | null): string {
   if (value === null || value === undefined) return '—';
   return value.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+}
+
+/** Sale price less fees should be what was paid out; says so when it isn't. */
+function payoutMismatch(form: TransactionFormData): string | null {
+  if (form.transactionType !== 'sold' || !form.salePrice || !form.saleFees || !form.revenue) return null;
+  const expected = parseFloat(form.salePrice) - parseFloat(form.saleFees);
+  if (Math.abs(expected - parseFloat(form.revenue)) < 0.005) return null;
+  return `Sale price minus fees is ${formatCurrency(expected)}, but Revenue is ${formatCurrency(parseFloat(form.revenue))}.`;
 }
 
 function profitClass(profit: number | null): string {
@@ -399,6 +424,14 @@ export default function TransactionsTab() {
       profit: txn.profit !== null ? String(txn.profit) : '',
       trackingCarrier: txn.trackingCarrier || '',
       trackingNumber: txn.trackingNumber || '',
+      purchaseDate: txn.purchaseDate ? txn.purchaseDate.split('T')[0] : '',
+      purchaseSource: txn.purchaseSource || '',
+      purchaseReference: txn.purchaseReference || '',
+      costNotes: txn.costNotes || '',
+      salePrice: txn.salePrice != null ? String(txn.salePrice) : '',
+      saleFees: txn.saleFees != null ? String(txn.saleFees) : '',
+      salesTaxCollected: txn.salesTaxCollected != null ? String(txn.salesTaxCollected) : '',
+      buyerState: txn.buyerState || '',
     });
     setDialogOpen(true);
   };
@@ -409,6 +442,7 @@ export default function TransactionsTab() {
       return;
     }
 
+    const isSale = form.transactionType !== 'for_sale';
     setSaving(true);
     try {
       const payload: CreateTransactionRequest = {
@@ -423,6 +457,14 @@ export default function TransactionsTab() {
         profit: form.profit ? parseFloat(form.profit) : null,
         trackingCarrier: form.trackingCarrier || null,
         trackingNumber: form.trackingNumber.trim() || null,
+        purchaseDate: form.purchaseDate || null,
+        purchaseSource: form.purchaseSource || null,
+        purchaseReference: form.purchaseReference.trim() || null,
+        costNotes: form.costNotes.trim() || null,
+        salePrice: isSale && form.salePrice ? parseFloat(form.salePrice) : null,
+        saleFees: form.transactionType === 'sold' && form.saleFees ? parseFloat(form.saleFees) : null,
+        salesTaxCollected: isSale && form.salesTaxCollected ? parseFloat(form.salesTaxCollected) : null,
+        buyerState: isSale ? form.buyerState.trim() || null : null,
       };
 
       if (editingTransaction) {
@@ -584,7 +626,13 @@ export default function TransactionsTab() {
       priority: 'key',
       cellClassName: 'text-gray-700 text-right',
       isEmpty: (txn) => txn.purchasePrice === null,
-      cell: (txn) => formatCurrency(txn.purchasePrice),
+      cell: (txn) => (
+        <div title={txn.costNotes ?? undefined}>
+          {formatCurrency(txn.purchasePrice)}
+          {txn.purchaseSource && <div className="text-xs text-gray-500">{txn.purchaseSource}</div>}
+        </div>
+      ),
+      mobileCell: (txn) => formatCurrency(txn.purchasePrice),
     },
     {
       id: 'type',
@@ -1026,6 +1074,116 @@ export default function TransactionsTab() {
                 placeholder="0.00 (leave blank if from trade)"
               />
             </div>
+
+            {/* Purchase record */}
+            <div className="space-y-1">
+              <Label htmlFor="txn-costNotes">What the cost includes</Label>
+              <Input
+                id="txn-costNotes"
+                value={form.costNotes}
+                onChange={(e) => handleFormChange('costNotes', e.target.value)}
+                placeholder="e.g. $1,000 + $23.76 label"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label htmlFor="txn-purchaseDate">Date Bought</Label>
+                <Input
+                  id="txn-purchaseDate"
+                  type="date"
+                  value={form.purchaseDate}
+                  onChange={(e) => handleFormChange('purchaseDate', e.target.value)}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label>Bought From</Label>
+                <Select
+                  value={form.purchaseSource}
+                  onValueChange={(val) => handleFormChange('purchaseSource', val === '__none__' ? '' : val)}
+                >
+                  <SelectTrigger aria-label="Bought From">
+                    <SelectValue placeholder="None" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">None</SelectItem>
+                    {PURCHASE_SOURCES.map((s) => (
+                      <SelectItem key={s} value={s}>
+                        {s}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="txn-purchaseReference">Order or Payment Number</Label>
+              <Input
+                id="txn-purchaseReference"
+                value={form.purchaseReference}
+                onChange={(e) => handleFormChange('purchaseReference', e.target.value)}
+                placeholder="From the receipt"
+              />
+            </div>
+
+            {/* Sale record: kept for taxes, never part of revenue or profit */}
+            {form.transactionType !== 'for_sale' && (
+              <>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <Label htmlFor="txn-salePrice">{form.transactionType === 'traded' ? 'Trade Value' : 'Full Sale Price'}</Label>
+                    <Input
+                      id="txn-salePrice"
+                      type="number"
+                      step="0.01"
+                      value={form.salePrice}
+                      onChange={(e) => handleFormChange('salePrice', e.target.value)}
+                      placeholder="0.00"
+                    />
+                  </div>
+                  {form.transactionType === 'sold' && (
+                    <div className="space-y-1">
+                      <Label htmlFor="txn-saleFees">Fees</Label>
+                      <Input
+                        id="txn-saleFees"
+                        type="number"
+                        step="0.01"
+                        value={form.saleFees}
+                        onChange={(e) => handleFormChange('saleFees', e.target.value)}
+                        placeholder="0.00"
+                      />
+                    </div>
+                  )}
+                  <div className="space-y-1">
+                    <Label htmlFor="txn-salesTaxCollected">Sales Tax</Label>
+                    <Input
+                      id="txn-salesTaxCollected"
+                      type="number"
+                      step="0.01"
+                      value={form.salesTaxCollected}
+                      onChange={(e) => handleFormChange('salesTaxCollected', e.target.value)}
+                      placeholder="0.00"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="txn-buyerState">Buyer&apos;s State</Label>
+                    <Input
+                      id="txn-buyerState"
+                      value={form.buyerState}
+                      maxLength={2}
+                      onChange={(e) => handleFormChange('buyerState', e.target.value.toUpperCase())}
+                      placeholder="OH"
+                    />
+                  </div>
+                </div>
+                <p className="text-xs text-gray-500">
+                  For your records only; none of these change profit. The full price is before fees, and sales
+                  tax is only what you collected yourself. Leave it out of Revenue.
+                </p>
+                {payoutMismatch(form) && (
+                  <p role="status" className="text-xs text-amber-700">{payoutMismatch(form)}</p>
+                )}
+              </>
+            )}
 
             {/* Profit (auto-calculated, read-only for sold) */}
             {form.transactionType === 'sold' && form.profit && (

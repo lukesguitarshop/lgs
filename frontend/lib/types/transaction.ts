@@ -12,6 +12,15 @@ export interface Transaction {
   profit: number | null;
   trackingCarrier: string | null;
   trackingNumber: string | null;
+  // Records only: none of these feed revenue, profit or any total.
+  purchaseDate: string | null;
+  purchaseSource: string | null;
+  purchaseReference: string | null;
+  costNotes: string | null;
+  salePrice: number | null;
+  saleFees: number | null;
+  salesTaxCollected: number | null;
+  buyerState: string | null;
   needsReview: boolean;
   createdAt: string;
   updatedAt: string;
@@ -29,4 +38,12 @@ export interface CreateTransactionRequest {
   profit: number | null;
   trackingCarrier: string | null;
   trackingNumber: string | null;
+  purchaseDate?: string | null;
+  purchaseSource?: string | null;
+  purchaseReference?: string | null;
+  costNotes?: string | null;
+  salePrice?: number | null;
+  saleFees?: number | null;
+  salesTaxCollected?: number | null;
+  buyerState?: string | null;
 }

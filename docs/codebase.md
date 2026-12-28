@@ -511,6 +511,18 @@ transaction's `revenue`.
   flagged and has no revenue, so a sale missed at the time fills in on the next load.
   Only transactions dated 2026-12-03 or later are eligible; older rows are never touched.
 
+### Transaction Records (for taxes and cross-checking)
+
+Each transaction can also hold where it was bought (`purchase_date`, `purchase_source`,
+`purchase_reference`, `cost_notes`) and what the sale looked like before fees (`sale_price`,
+`sale_fees`, `sales_tax_collected`, `buyer_state`). All are optional and typed by the admin.
+
+- None of them feed revenue, profit or any total. `purchase_price` stays the full cost,
+  including inbound shipping and parts; `cost_notes` says what is in it.
+- `date` becomes the sale date when a guitar sells, so `purchase_date` keeps the day it was bought.
+- For a trade, `sale_price` is the agreed trade value.
+- The form warns when sale price minus fees does not equal revenue, but changes nothing.
+
 ### Stripe Webhook Fallback
 
 A Stripe webhook endpoint (`POST /api/checkout/webhook`) handles `checkout.session.completed` events as a backup:
