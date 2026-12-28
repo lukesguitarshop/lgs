@@ -23,6 +23,8 @@ import { ArrowLeft, Loader2, Play, CheckCircle, XCircle, ShieldX, ToggleLeft, To
 import { htmlToPlainText, getFullQualityUrl } from '@/lib/html-text';
 import { appLink } from '@/lib/app-links';
 import { buyerDisplayName, isHandedOver, isInPersonOrder, paymentLabel } from '@/lib/orders';
+import { filterOrders, NO_ORDER_FILTERS, type OrderFilterState } from '@/lib/order-filters';
+import { OrderQuickFilters } from '@/components/admin/OrderQuickFilters';
 import { useAuth } from '@/contexts/AuthContext';
 import { getAuthHeaders } from '@/lib/auth';
 import { useToast } from '@/components/ui/toast';
@@ -251,6 +253,7 @@ export default function AdminPage() {
   const [loadingConversations, setLoadingConversations] = useState(!hadConversations);
   const [orders, setOrders, hadOrders] = useCachedState<AdminOrder[]>('admin:orders', []);
   const [loadingOrders, setLoadingOrders] = useState(!hadOrders);
+  const [orderFilters, setOrderFilters] = useState<OrderFilterState>(NO_ORDER_FILTERS);
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
   const [expandedOrderItems, setExpandedOrderItems] = useState<string | null>(null);
   const [editingTrackingId, setEditingTrackingId] = useState<string | null>(null);
@@ -834,6 +837,8 @@ export default function AdminPage() {
       setSendingReply(false);
     }
   };
+
+  const filteredOrders = filterOrders(orders, orderFilters);
 
   const filteredConversationOffers = conversationOffers.filter(offer => {
     if (offerStatusFilter !== 'all' && offer.offerStatus !== offerStatusFilter) {
@@ -2429,10 +2434,16 @@ export default function AdminPage() {
               </Button>
             </div>
 
+            {orders.length > 0 && (
+              <OrderQuickFilters orders={orders} filters={orderFilters} onChange={setOrderFilters} />
+            )}
+
             {/* Orders count */}
             <div className="mb-4">
               <span className="text-sm text-gray-500">
-                {orders.length} order{orders.length !== 1 ? 's' : ''}
+                {filteredOrders.length === orders.length
+                  ? `${orders.length} order${orders.length !== 1 ? 's' : ''}`
+                  : `Showing ${filteredOrders.length} of ${orders.length} orders`}
               </span>
             </div>
 
@@ -2446,11 +2457,24 @@ export default function AdminPage() {
                 <p className="text-gray-500">No orders yet</p>
                 <p className="text-gray-400 text-sm">When customers complete purchases, they&apos;ll appear here</p>
               </div>
+            ) : filteredOrders.length === 0 ? (
+              <div className="text-center py-8">
+                <Filter className="h-12 w-12 mx-auto text-gray-300 mb-3" />
+                <p className="text-gray-500">No orders match these filters</p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setOrderFilters(NO_ORDER_FILTERS)}
+                  className="mt-2"
+                >
+                  Clear filters
+                </Button>
+              </div>
             ) : (
               <ResponsiveTable
                 label="Orders"
                 columns={orderColumns}
-                rows={orders}
+                rows={filteredOrders}
                 rowKey={(order) => order.id}
                 rowClassName={() => 'border-b border-gray-100 hover:bg-gray-50'}
                 headerRowClassName="border-b border-gray-200"

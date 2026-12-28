@@ -155,7 +155,7 @@ export function formatOrderCurrency(amount: number, currency: string = 'USD'): s
 /** The two facts about an order that decide how its payment and buyer read. */
 export interface OrderProvenance {
   paymentMethod: string;
-  /** "web" (default) or "in_person". Older orders may omit it. */
+  /** "web" (default), "in_person" or "ebay". Older orders may omit it. */
   source?: string | null;
   /** "ship" (default) or "handed_over". Older orders may omit it. */
   fulfillment?: string | null;
@@ -181,6 +181,8 @@ export function paymentLabel(order: OrderProvenance): string {
       return 'Stripe';
     case 'paypal':
       return 'PayPal';
+    case 'ebay':
+      return 'eBay';
     default:
       return order.paymentMethod;
   }
