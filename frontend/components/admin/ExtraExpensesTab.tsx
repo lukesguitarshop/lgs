@@ -1,8 +1,10 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { api } from '@/lib/api';
 import { useCachedState } from '@/lib/admin-cache';
+import { RECEIPT_ACCEPT, uploadReceipt } from '@/lib/receipts';
+import { ReceiptsField } from '@/components/admin/ReceiptsField';
 import { ExtraExpense, CreateExtraExpenseRequest } from '@/lib/types/extra-expense';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -10,7 +12,7 @@ import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/components/ui/toast';
-import { Plus, Trash2, Loader2, Pencil } from 'lucide-react';
+import { Plus, Trash2, Loader2, Paperclip, Pencil, X } from 'lucide-react';
 import { ResponsiveTable, type ResponsiveColumn } from '@/components/ui/responsive-table';
 
 const EXPENSE_CATEGORIES = [
@@ -43,6 +45,10 @@ export default function ExtraExpensesTab() {
   const [formDate, setFormDate] = useState('');
   const [formCategory, setFormCategory] = useState('');
   const [formCost, setFormCost] = useState('');
+  const [formDescription, setFormDescription] = useState('');
+  // Receipts picked for an expense that is not saved yet; they upload once it is.
+  const [newReceipts, setNewReceipts] = useState<File[]>([]);
+  const receiptInput = useRef<HTMLInputElement>(null);
 
   // Sorting & pagination state
   const [sortColumn, setSortColumn] = useState<string>('date');
@@ -104,6 +110,8 @@ export default function ExtraExpensesTab() {
     setFormDate('');
     setFormCategory('');
     setFormCost('');
+    setFormDescription('');
+    setNewReceipts([]);
     setDialogOpen(true);
   };
 
@@ -112,6 +120,8 @@ export default function ExtraExpensesTab() {
     setFormDate(expense.date.split('T')[0]);
     setFormCategory(expense.category);
     setFormCost(expense.cost.toString());
+    setFormDescription(expense.description ?? '');
+    setNewReceipts([]);
     setDialogOpen(true);
   };
 
@@ -121,6 +131,7 @@ export default function ExtraExpensesTab() {
     const payload: CreateExtraExpenseRequest = {
       date: formDate,
       category: formCategory,
+      description: formDescription.trim() || undefined,
       cost: parseFloat(formCost),
     };
 
@@ -130,8 +141,18 @@ export default function ExtraExpensesTab() {
         await api.authPut(`/admin/extra-expenses/${editingExpense.id}`, payload);
         showToast('Expense updated', 'success');
       } else {
-        await api.authPost('/admin/extra-expenses', payload);
-        showToast('Expense added', 'success');
+        const { id } = await api.authPost<{ id: string }>('/admin/extra-expenses', payload);
+        const failed: string[] = [];
+        for (const file of newReceipts) {
+          try {
+            await uploadReceipt({ kind: 'extra-expenses', id }, file);
+          } catch (err) {
+            failed.push(`${file.name}: ${err instanceof Error ? err.message : 'not uploaded'}`);
+          }
+        }
+        // The expense is saved either way, so this must not look like a failed save.
+        if (failed.length > 0) showToast(`Expense added, but not every receipt. ${failed.join('. ')}`, 'error');
+        else showToast('Expense added', 'success');
       }
       setDialogOpen(false);
       fetchExpenses();
@@ -145,7 +166,7 @@ export default function ExtraExpensesTab() {
 
   const handleDelete = async (e: React.MouseEvent, expense: ExtraExpense) => {
     e.stopPropagation();
-    if (!window.confirm('Are you sure you want to delete this expense?')) return;
+    if (!window.confirm(`Are you sure you want to delete this expense${expense.receiptCount ? ' and its receipts' : ''}?`)) return;
 
     try {
       await api.authDelete(`/admin/extra-expenses/${expense.id}`);
@@ -159,7 +180,21 @@ export default function ExtraExpensesTab() {
 
   const columns: ResponsiveColumn<ExtraExpense>[] = [
     { id: 'date', header: 'Date', sortKey: 'date', priority: 'key', cell: (expense) => formatDate(expense.date) },
-    { id: 'category', header: 'Category', sortKey: 'category', priority: 'primary', cell: (expense) => expense.category },
+    {
+      id: 'category',
+      header: 'Category',
+      sortKey: 'category',
+      priority: 'primary',
+      cell: (expense) => (
+        <div className="min-w-0">
+          <span className="inline-flex items-center gap-1.5">
+            {expense.category}
+            {!!expense.receiptCount && <Paperclip className="h-3 w-3 text-gray-500" aria-label="Has a receipt" />}
+          </span>
+          {expense.description && <p className="text-xs text-gray-500 break-words">{expense.description}</p>}
+        </div>
+      ),
+    },
     {
       id: 'cost',
       header: 'Cost',
@@ -369,6 +404,65 @@ export default function ExtraExpensesTab() {
                 required
               />
             </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="expense-description">Description (optional)</Label>
+              <Input
+                id="expense-description"
+                value={formDescription}
+                onChange={(e) => setFormDescription(e.target.value)}
+                maxLength={500}
+                placeholder="What it was for"
+              />
+            </div>
+
+            {editingExpense ? (
+              <ReceiptsField
+                key={editingExpense.id}
+                owner={{ kind: 'extra-expenses', id: editingExpense.id }}
+                onCountChange={(count) =>
+                  setExpenses((prev) => prev.map((x) => (x.id === editingExpense.id ? { ...x, receiptCount: count } : x)))
+                }
+              />
+            ) : (
+              <div className="space-y-2">
+                <p className="text-sm font-medium">Receipts (optional)</p>
+                {newReceipts.map((file, i) => (
+                  <div key={i} className="flex items-center gap-2 border border-gray-200 pl-3 text-sm">
+                    <Paperclip className="h-4 w-4 shrink-0" />
+                    <span className="min-w-0 flex-1 truncate">{file.name}</span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={saving}
+                      aria-label={`Remove ${file.name}`}
+                      onClick={() => setNewReceipts((prev) => prev.filter((_, j) => j !== i))}
+                    >
+                      <X className="h-4 w-4" />
+                    </Button>
+                  </div>
+                ))}
+                <input
+                  ref={receiptInput}
+                  type="file"
+                  multiple
+                  accept={RECEIPT_ACCEPT}
+                  aria-label="Add receipts"
+                  className="hidden"
+                  onChange={(e) => {
+                    const files = Array.from(e.target.files ?? []);
+                    e.target.value = '';
+                    setNewReceipts((prev) => [...prev, ...files]);
+                  }}
+                />
+                <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => receiptInput.current?.click()}>
+                  <Paperclip className="mr-2 h-4 w-4" />
+                  Add receipt
+                </Button>
+                <p className="text-xs text-gray-500">PDF or photo, up to 8MB. Private to you.</p>
+              </div>
+            )}
           </div>
 
           <DialogFooter>

@@ -103,7 +103,7 @@ public class MongoDbService
             );
 
             await _receiptsCollection.Indexes.CreateOneAsync(new CreateIndexModel<TransactionReceipt>(
-                Builders<TransactionReceipt>.IndexKeys.Ascending(r => r.TransactionId),
+                Builders<TransactionReceipt>.IndexKeys.Ascending(r => r.OwnerId),
                 new CreateIndexOptions { Name = "transaction_id_idx" }));
 
             // The storefront and the admin lists both ask for "not sold, newest first".
@@ -3937,30 +3937,30 @@ public class MongoDbService
     public async Task DeleteTransactionAsync(string id)
     {
         await _transactionsCollection.DeleteOneAsync(t => t.Id == id);
-        await _receiptsCollection.DeleteManyAsync(r => r.TransactionId == id);
+        await _receiptsCollection.DeleteManyAsync(r => r.OwnerId == id);
     }
 
-    /// <summary>A transaction's receipts, oldest first, without the files themselves.</summary>
-    public async Task<List<TransactionReceipt>> GetReceiptsAsync(string transactionId) =>
-        await _receiptsCollection.Find(r => r.TransactionId == transactionId)
+    /// <summary>An entry's receipts, oldest first, without the files themselves.</summary>
+    public async Task<List<TransactionReceipt>> GetReceiptsAsync(string ownerId) =>
+        await _receiptsCollection.Find(r => r.OwnerId == ownerId)
             .SortBy(r => r.UploadedAt)
             .Project<TransactionReceipt>(Builders<TransactionReceipt>.Projection.Exclude(r => r.Data))
             .ToListAsync();
 
-    /// <summary>How many receipts each transaction has; transactions with none are left out.</summary>
+    /// <summary>How many receipts each transaction or expense has; entries with none are left out.</summary>
     public async Task<Dictionary<string, int>> GetReceiptCountsAsync() =>
         (await _receiptsCollection.Aggregate()
-            .Group(r => r.TransactionId, g => new { TransactionId = g.Key, Count = g.Count() })
-            .ToListAsync()).ToDictionary(g => g.TransactionId, g => g.Count);
+            .Group(r => r.OwnerId, g => new { OwnerId = g.Key, Count = g.Count() })
+            .ToListAsync()).ToDictionary(g => g.OwnerId, g => g.Count);
 
-    public async Task<TransactionReceipt?> GetReceiptAsync(string transactionId, string receiptId) =>
-        await _receiptsCollection.Find(r => r.Id == receiptId && r.TransactionId == transactionId).FirstOrDefaultAsync();
+    public async Task<TransactionReceipt?> GetReceiptAsync(string ownerId, string receiptId) =>
+        await _receiptsCollection.Find(r => r.Id == receiptId && r.OwnerId == ownerId).FirstOrDefaultAsync();
 
     public async Task AddReceiptAsync(TransactionReceipt receipt) =>
         await _receiptsCollection.InsertOneAsync(receipt);
 
-    public async Task<bool> DeleteReceiptAsync(string transactionId, string receiptId) =>
-        (await _receiptsCollection.DeleteOneAsync(r => r.Id == receiptId && r.TransactionId == transactionId)).DeletedCount > 0;
+    public async Task<bool> DeleteReceiptAsync(string ownerId, string receiptId) =>
+        (await _receiptsCollection.DeleteOneAsync(r => r.Id == receiptId && r.OwnerId == ownerId)).DeletedCount > 0;
 
     public async Task<(decimal totalRevenue, decimal totalExpenses, decimal totalProfit, List<PlatformStat> platformStats, List<ExtraExpense> expenses, List<Transaction> transactions)> GetFinanceSummaryAsync()
     {
@@ -4008,8 +4008,11 @@ public class MongoDbService
     public async Task UpdateExtraExpenseAsync(string id, ExtraExpense expense) =>
         await _extraExpensesCollection.ReplaceOneAsync(e => e.Id == id, expense);
 
-    public async Task DeleteExtraExpenseAsync(string id) =>
+    public async Task DeleteExtraExpenseAsync(string id)
+    {
         await _extraExpensesCollection.DeleteOneAsync(e => e.Id == id);
+        await _receiptsCollection.DeleteManyAsync(r => r.OwnerId == id);
+    }
 
     // === Monthly Snapshots ===
 

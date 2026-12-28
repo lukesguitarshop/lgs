@@ -528,6 +528,8 @@ Each transaction can also hold where it was bought (`purchase_date`, `purchase_s
   `transaction_receipts` collection, not the storage bucket, because the bucket is public. Only an
   admin can read them (`AdminReceiptsController`), the dev mirror skips them, and deleting a
   transaction deletes its receipts.
+- Extra expenses take an optional `description` and receipts too. Their receipts share the same
+  collection and rules, with the expense id in `transaction_id`.
 - The form warns when sale price minus fees does not equal revenue, but changes nothing.
 
 ### Stripe Webhook Fallback

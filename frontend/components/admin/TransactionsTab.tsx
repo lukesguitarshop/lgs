@@ -1134,7 +1134,7 @@ export default function TransactionsTab() {
             {editingTransaction ? (
               <ReceiptsField
                 key={editingTransaction.id}
-                transactionId={editingTransaction.id}
+                owner={{ kind: 'transactions', id: editingTransaction.id }}
                 onCountChange={(count) =>
                   setTransactions((prev) =>
                     prev.map((t) => (t.id === editingTransaction.id ? { ...t, receiptCount: count } : t))
