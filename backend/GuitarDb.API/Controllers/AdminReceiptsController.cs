@@ -6,9 +6,10 @@ using MongoDB.Bson;
 
 namespace GuitarDb.API.Controllers;
 
-/// <summary>Receipts attached to transactions. Admin only, including reading the files.</summary>
+/// <summary>Receipts attached to transactions and extra expenses. Admin only, including reading the files.</summary>
 [ApiController]
-[Route("api/admin/transactions/{transactionId}/receipts")]
+[Route("api/admin/transactions/{ownerId}/receipts")]
+[Route("api/admin/extra-expenses/{ownerId}/receipts")]
 [AdminAuthorize]
 public class AdminReceiptsController : ControllerBase
 {
@@ -20,23 +21,23 @@ public class AdminReceiptsController : ControllerBase
     public AdminReceiptsController(MongoDbService db) => _db = db;
 
     [HttpGet]
-    public async Task<IActionResult> List(string transactionId)
+    public async Task<IActionResult> List(string ownerId)
     {
-        if (!ObjectId.TryParse(transactionId, out _)) return NotFound(new { error = "Transaction not found" });
-        return Ok((await _db.GetReceiptsAsync(transactionId)).Select(Summary));
+        if (!ObjectId.TryParse(ownerId, out _)) return NotFound(new { error = "Entry not found" });
+        return Ok((await _db.GetReceiptsAsync(ownerId)).Select(Summary));
     }
 
     [HttpPost]
     [RequestSizeLimit(MaxRequestBytes)]
     [RequestFormLimits(MultipartBodyLengthLimit = MaxRequestBytes)]
-    public async Task<IActionResult> Upload(string transactionId, IFormFile file)
+    public async Task<IActionResult> Upload(string ownerId, IFormFile file)
     {
-        if (!ObjectId.TryParse(transactionId, out _) || await _db.GetTransactionByIdAsync(transactionId) == null)
-            return NotFound(new { error = "Transaction not found" });
+        if (!ObjectId.TryParse(ownerId, out _) || !await OwnerExists(ownerId))
+            return NotFound(new { error = "Entry not found" });
         if (file.Length == 0) return BadRequest(new { error = "That file is empty" });
         if (file.Length > ReceiptRules.MaxBytes) return BadRequest(new { error = "Receipts must be under 8MB" });
-        if ((await _db.GetReceiptsAsync(transactionId)).Count >= ReceiptRules.MaxPerTransaction)
-            return BadRequest(new { error = $"An entry can hold {ReceiptRules.MaxPerTransaction} receipts" });
+        if ((await _db.GetReceiptsAsync(ownerId)).Count >= ReceiptRules.MaxPerEntry)
+            return BadRequest(new { error = $"An entry can hold {ReceiptRules.MaxPerEntry} receipts" });
 
         using var buffer = new MemoryStream((int)file.Length);
         await file.CopyToAsync(buffer);
@@ -46,7 +47,7 @@ public class AdminReceiptsController : ControllerBase
 
         var receipt = new TransactionReceipt
         {
-            TransactionId = transactionId,
+            OwnerId = ownerId,
             FileName = ReceiptRules.SafeName(file.FileName, type.Extension),
             ContentType = type.ContentType,
             Size = data.Length,
@@ -57,9 +58,9 @@ public class AdminReceiptsController : ControllerBase
     }
 
     [HttpGet("{receiptId}")]
-    public async Task<IActionResult> Download(string transactionId, string receiptId)
+    public async Task<IActionResult> Download(string ownerId, string receiptId)
     {
-        var receipt = await Find(transactionId, receiptId);
+        var receipt = await Find(ownerId, receiptId);
         if (receipt == null) return NotFound(new { error = "Receipt not found" });
         Response.Headers.CacheControl = "private, no-store";
         Response.Headers.XContentTypeOptions = "nosniff";
@@ -67,17 +68,20 @@ public class AdminReceiptsController : ControllerBase
     }
 
     [HttpDelete("{receiptId}")]
-    public async Task<IActionResult> Delete(string transactionId, string receiptId)
+    public async Task<IActionResult> Delete(string ownerId, string receiptId)
     {
-        if (!ObjectId.TryParse(transactionId, out _) || !ObjectId.TryParse(receiptId, out _)
-            || !await _db.DeleteReceiptAsync(transactionId, receiptId))
+        if (!ObjectId.TryParse(ownerId, out _) || !ObjectId.TryParse(receiptId, out _)
+            || !await _db.DeleteReceiptAsync(ownerId, receiptId))
             return NotFound(new { error = "Receipt not found" });
         return Ok(new { message = "Receipt deleted" });
     }
 
-    private async Task<TransactionReceipt?> Find(string transactionId, string receiptId) =>
-        ObjectId.TryParse(transactionId, out _) && ObjectId.TryParse(receiptId, out _)
-            ? await _db.GetReceiptAsync(transactionId, receiptId)
+    private async Task<bool> OwnerExists(string ownerId) =>
+        await _db.GetTransactionByIdAsync(ownerId) != null || await _db.GetExtraExpenseByIdAsync(ownerId) != null;
+
+    private async Task<TransactionReceipt?> Find(string ownerId, string receiptId) =>
+        ObjectId.TryParse(ownerId, out _) && ObjectId.TryParse(receiptId, out _)
+            ? await _db.GetReceiptAsync(ownerId, receiptId)
             : null;
 
     private static object Summary(TransactionReceipt r) =>

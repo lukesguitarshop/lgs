@@ -6,7 +6,7 @@ public static class ReceiptRules
 {
     /// <summary>Well under MongoDB's 16MB document limit, and plenty for a PDF or a phone photo.</summary>
     public const int MaxBytes = 8 * 1024 * 1024;
-    public const int MaxPerTransaction = 10;
+    public const int MaxPerEntry = 10;
 
     /// <summary>What the file really is, from its bytes: a PDF or an image. Null for anything else.</summary>
     public static (string ContentType, string Extension)? TypeOf(ReadOnlySpan<byte> data) =>

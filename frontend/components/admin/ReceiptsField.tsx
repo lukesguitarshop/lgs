@@ -9,19 +9,20 @@ import {
   RECEIPT_ACCEPT,
   uploadReceipt,
   type Receipt,
+  type ReceiptOwner,
 } from '@/lib/receipts';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/toast';
 
 interface ReceiptsFieldProps {
-  transactionId: string;
+  owner: ReceiptOwner;
   onCountChange: (count: number) => void;
 }
 
 const message = (err: unknown, fallback: string) => (err instanceof Error && err.message) || fallback;
 
-/** The receipts on one transaction. Each upload or delete saves on its own, apart from the form. */
-export function ReceiptsField({ transactionId, onCountChange }: ReceiptsFieldProps) {
+/** The receipts on one transaction or expense. Each upload or delete saves on its own, apart from the form. */
+export function ReceiptsField({ owner: { kind, id }, onCountChange }: ReceiptsFieldProps) {
   const { showToast } = useToast();
   const [receipts, setReceipts] = useState<Receipt[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -30,13 +31,13 @@ export function ReceiptsField({ transactionId, onCountChange }: ReceiptsFieldPro
 
   useEffect(() => {
     let current = true;
-    listReceipts(transactionId)
+    listReceipts({ kind, id })
       .then((list) => current && setReceipts(list))
       .catch(() => current && setFailed(true));
     return () => {
       current = false;
     };
-  }, [transactionId]);
+  }, [kind, id]);
 
   const update = (next: Receipt[]) => {
     setReceipts(next);
@@ -48,7 +49,7 @@ export function ReceiptsField({ transactionId, onCountChange }: ReceiptsFieldPro
     let next = receipts ?? [];
     for (const file of files) {
       try {
-        next = [...next, await uploadReceipt(transactionId, file)];
+        next = [...next, await uploadReceipt({ kind, id }, file)];
         update(next);
       } catch (err) {
         showToast(`${file.name}: ${message(err, 'not uploaded')}`, 'error');
@@ -61,7 +62,7 @@ export function ReceiptsField({ transactionId, onCountChange }: ReceiptsFieldPro
     // Opened before the download, while the click still counts, or the browser blocks it.
     const tab = window.open('', '_blank');
     try {
-      const url = URL.createObjectURL(await fetchReceipt(transactionId, receipt.id));
+      const url = URL.createObjectURL(await fetchReceipt({ kind, id }, receipt.id));
       if (tab) {
         tab.opener = null;
         tab.location.href = url;
@@ -79,7 +80,7 @@ export function ReceiptsField({ transactionId, onCountChange }: ReceiptsFieldPro
     if (!window.confirm(`Delete the receipt "${receipt.fileName}"? This can't be undone.`)) return;
     setBusy(true);
     try {
-      await deleteReceipt(transactionId, receipt.id);
+      await deleteReceipt({ kind, id }, receipt.id);
       update((receipts ?? []).filter((r) => r.id !== receipt.id));
     } catch (err) {
       showToast(message(err, 'The receipt was not deleted'), 'error');

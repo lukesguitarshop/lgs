@@ -2744,12 +2744,15 @@ public class AdminController : ControllerBase
         try
         {
             var expenses = await _mongoDbService.GetExtraExpensesAsync();
+            var receiptCounts = await _mongoDbService.GetReceiptCountsAsync();
             return Ok(expenses.Select(e => new
             {
                 id = e.Id,
                 date = e.Date,
                 category = e.Category,
+                description = e.Description,
                 cost = e.Cost,
+                receiptCount = receiptCounts.GetValueOrDefault(e.Id!),
                 createdAt = e.CreatedAt
             }));
         }
@@ -2769,6 +2772,7 @@ public class AdminController : ControllerBase
             {
                 Date = request.Date.ToUniversalTime(),
                 Category = request.Category,
+                Description = request.CleanDescription,
                 Cost = request.Cost,
                 CreatedAt = DateTime.UtcNow
             };
@@ -2792,6 +2796,7 @@ public class AdminController : ControllerBase
 
             existing.Date = request.Date.ToUniversalTime();
             existing.Category = request.Category;
+            existing.Description = request.CleanDescription;
             existing.Cost = request.Cost;
 
             await _mongoDbService.UpdateExtraExpenseAsync(id, existing);
@@ -2984,7 +2989,13 @@ public class CreateExtraExpenseRequest
 {
     public DateTime Date { get; set; }
     public string Category { get; set; } = string.Empty;
+    [System.ComponentModel.DataAnnotations.MaxLength(500)]
+    public string? Description { get; set; }
     public decimal Cost { get; set; }
+
+    /// <summary>The description trimmed, or null when it is blank.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? CleanDescription => string.IsNullOrWhiteSpace(Description) ? null : Description.Trim();
 }
 
 public class MonthlySnapshotRequest

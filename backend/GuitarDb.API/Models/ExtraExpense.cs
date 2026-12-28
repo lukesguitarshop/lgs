@@ -3,6 +3,7 @@ using MongoDB.Bson.Serialization.Attributes;
 
 namespace GuitarDb.API.Models;
 
+[BsonIgnoreExtraElements]
 public class ExtraExpense
 {
     [BsonId]
@@ -15,6 +16,11 @@ public class ExtraExpense
 
     [BsonElement("category")]
     public string Category { get; set; } = string.Empty;
+
+    /// <summary>What it was for, if the category alone does not say.</summary>
+    [BsonElement("description")]
+    [BsonIgnoreIfNull]
+    public string? Description { get; set; }
 
     [BsonElement("cost")]
     public decimal Cost { get; set; }
