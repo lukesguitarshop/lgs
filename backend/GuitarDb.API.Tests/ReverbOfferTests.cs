@@ -44,26 +44,6 @@ public class ReverbOfferTests
     }
 
     [Fact]
-    public async Task AnOfferWithAMessage_SendsItAlongsideThePrice()
-    {
-        var handler = new RecordingHandler(HttpStatusCode.Created, "{}");
-
-        await ClientWith(handler).MakeOfferAsync(94307976, 1335m, "USD", "Hope this works. Merry Christmas :)");
-
-        Assert.Equal("""{"price":{"amount":"1335.00","currency":"USD"},"message":"Hope this works. Merry Christmas :)"}""", handler.Body);
-    }
-
-    [Fact]
-    public async Task AnOfferWithABlankMessage_LeavesItOut()
-    {
-        var handler = new RecordingHandler(HttpStatusCode.Created, "{}");
-
-        await ClientWith(handler).MakeOfferAsync(94307976, 1335m, "USD", "  ");
-
-        Assert.Equal("""{"price":{"amount":"1335.00","currency":"USD"}}""", handler.Body);
-    }
-
-    [Fact]
     public async Task AnOfferReverbTurnsDown_ReportsReverbsOwnMessage()
     {
         var handler = new RecordingHandler(HttpStatusCode.UnprocessableEntity, """{"message":"Offer is too low","error_type":null}""");

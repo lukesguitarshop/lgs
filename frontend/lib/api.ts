@@ -254,19 +254,6 @@ export async function sendPotentialBuyOffer(id: string, price: number): Promise<
   return api.authPost<{ offeredPrice: number; offeredAt: string }>(`/admin/potential-buys/${id}/offer`, { price });
 }
 
-export interface DealFinderSettings {
-  /** Sent to the seller with every Reverb offer; empty sends offers without a message. */
-  offerMessage: string;
-}
-
-export async function getDealFinderSettings(): Promise<DealFinderSettings> {
-  return api.authGet<DealFinderSettings>('/admin/deal-finder/settings');
-}
-
-export async function saveDealFinderSettings(settings: DealFinderSettings): Promise<DealFinderSettings> {
-  return api.authPut<DealFinderSettings>('/admin/deal-finder/settings', settings);
-}
-
 export async function getDealOfferStats(): Promise<import('./offer-stats').OfferStatsData> {
   return api.authGet<import('./offer-stats').OfferStatsData>('/admin/potential-buys/offer-stats');
 }
