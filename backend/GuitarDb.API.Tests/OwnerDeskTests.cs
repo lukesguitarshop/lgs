@@ -124,6 +124,52 @@ public class OwnerDeskTests
         Assert.Equal(new PurchaseFill(new DateTime(2026, 12, 18, 0, 0, 0, DateTimeKind.Utc), "Reverb", "271001", 1450.50m), fill);
     }
 
+    private static TradeInRequest Traded(string? type, string model = "RGR762") => new()
+    {
+        Id = "66f000000000000000000001", Brand = "Ibanez", Model = model, Status = TradeInStatus.Completed,
+        Offers =
+        [
+            new() { CashOffer = 300m, StoreCreditOffer = 350m, DeclinedAt = Now.AddDays(-9) },
+            new() { CashOffer = 500m, StoreCreditOffer = 600m, AcceptedType = type, AcceptedAt = type == null ? null : Now.AddDays(-8) }
+        ],
+        Shipping = new() { ReceivedAt = Now.AddDays(-3) },
+        Payout = new() { CompletedAt = Now.AddDays(-2) }
+    };
+
+    [Theory]
+    [InlineData(TradeInOfferType.Cash, 500)]
+    [InlineData(TradeInOfferType.Credit, 600)]
+    public void A_trade_in_fills_its_row_with_the_value_accepted(string type, int cost)
+    {
+        var listing = Listed("Ibanez RGR762 Prestige 2023 - Black", Now);
+        var trade = Assert.Single(OwnerTaskRules.TradedIn([Traded(type)], Now.AddDays(-60)));
+
+        Assert.Equal(listing.Id, Assert.Single(PurchaseRules.Match([trade], [listing])).Listing.Id);
+        Assert.Equal(new PurchaseFill(new DateTime(2026, 12, 25, 0, 0, 0, DateTimeKind.Utc), "Trade", trade.Reference, cost),
+            PurchaseRules.Plan(trade, Placeholder(listing), listing));
+    }
+
+    [Fact]
+    public void A_trade_in_without_an_accepted_offer_gives_no_cost() =>
+        Assert.Null(Assert.Single(OwnerTaskRules.TradedIn([Traded(null)], Now.AddDays(-60))).Total);
+
+    [Fact]
+    public void Different_model_numbers_are_different_guitars()
+    {
+        Assert.False(PurchaseRules.IsSameGuitar("Ibanez AZ2203N-BK Prestige 2023 - Present - Black", "Ibanez RGR762 Prestige 2023 - Black"));
+        Assert.True(PurchaseRules.IsSameGuitar("Ibanez AZ2203N-BK Prestige 2023 - Present - Black", "Ibanez AZ2203NBK Prestige 2023 - Black"));
+        Assert.True(PurchaseRules.IsSameGuitar("Gibson Les Paul Standard 1960s Neck Cherry", "Gibson Les Paul Standard Cherry 2022"));
+    }
+
+    [Fact]
+    public void A_short_name_needs_a_model_number_to_match()
+    {
+        Assert.True(PurchaseRules.IsSameGuitar("Ibanez RGR762", "Ibanez RGR762 Prestige 2023 - Black"));
+        Assert.False(PurchaseRules.IsSameGuitar("Ibanez RGR762", "Ibanez RG550 Genesis 2023 - Black"));
+        Assert.False(PurchaseRules.IsSameGuitar("Gibson SG", "Gibson SG Standard 2021 - Cherry"));
+        Assert.False(PurchaseRules.IsSameGuitar("Gibson ES335", "Epiphone ES335 Dot 2021 - Cherry"));
+    }
+
     [Fact]
     public void Figures_the_owner_entered_are_never_replaced()
     {

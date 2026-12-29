@@ -76,7 +76,10 @@ public static class OwnerTaskRules
         }
     }
 
-    /// <summary>A finished trade-in is a guitar in hand that still has to go up for sale.</summary>
+    /// <summary>
+    /// A finished trade-in is a guitar in hand that still has to go up for sale. What it cost
+    /// is the accepted offer, in cash or in store credit; the prepaid label is not recorded.
+    /// </summary>
     public static IEnumerable<ShopPurchase> TradedIn(IEnumerable<TradeInRequest> requests, DateTime since) =>
         requests.Where(r => r.Payout.CompletedAt >= since)
             .Select(r => new ShopPurchase
@@ -86,8 +89,16 @@ public static class OwnerTaskRules
                 Reference = r.Id!,
                 Title = $"{r.Brand} {r.Model}".Trim(),
                 BoughtAt = r.Shipping.ReceivedAt ?? r.CreatedAt,
+                Total = ValueGiven(r.Offers.LastOrDefault(o => o.AcceptedAt != null)),
                 Arrived = true
             });
+
+    private static decimal? ValueGiven(TradeInOffer? accepted) => accepted?.AcceptedType switch
+    {
+        TradeInOfferType.Cash => accepted.CashOffer,
+        TradeInOfferType.Credit => accepted.StoreCreditOffer,
+        _ => null
+    };
 
     public static IEnumerable<TaskSeed> FromHolds(IEnumerable<Reservation> needingReview, Func<Reservation, string> guitar) =>
         needingReview.Where(r => r.IsActive).Select(r => new TaskSeed($"hold:{r.Id}",

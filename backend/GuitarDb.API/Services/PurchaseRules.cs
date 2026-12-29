@@ -155,15 +155,35 @@ public static class PurchaseRules
 
     /// <summary>
     /// Whether two titles, written by two different sellers, are probably the same guitar:
-    /// most of the shorter one's telling words appear in the other.
+    /// most of the shorter one's telling words appear in the other. Two words are enough
+    /// when they are all there is and one is a model number ("Ibanez RGR762").
     /// </summary>
     public static bool IsSameGuitar(string one, string other)
     {
         var a = Words(one);
         var b = Words(other);
         var shared = a.Intersect(b).Count();
-        return shared >= 3 && shared >= 0.6 * Math.Min(a.Count, b.Count) && YearsMeet(one, other);
+        var shorter = Math.Min(a.Count, b.Count);
+        var enough = shared >= 3 || (shared == 2 && shorter == 2 && a.Intersect(b).Any(IsModelNumber));
+        return enough && shared >= 0.6 * shorter && YearsMeet(one, other) && ModelsMeet(one, other);
     }
+
+    /// <summary>"rgr762" or "az2203n", but not "sg" or "335", which many guitars share, nor "1960s".</summary>
+    private static bool IsModelNumber(string word) =>
+        word.Length >= 5 && char.IsLetter(word[0]) && word.Any(char.IsDigit);
+
+    /// <summary>
+    /// False when each title gives a model number and the other does not have it. Two black
+    /// Ibanez Prestiges share most of their words. "AZ2203N-BK" and "AZ2203NBK" do meet.
+    /// </summary>
+    private static bool ModelsMeet(string one, string other)
+    {
+        var a = Words(one).Where(IsModelNumber).ToList();
+        var b = Words(other).Where(IsModelNumber).ToList();
+        return a.Count == 0 || b.Count == 0 || a.Any(Squash(other).Contains) || b.Any(Squash(one).Contains);
+    }
+
+    private static string Squash(string title) => Regex.Replace(title.ToLowerInvariant(), "[^a-z0-9]", "");
 
     /// <summary>False when both titles give years and they cannot be the same guitar's.</summary>
     private static bool YearsMeet(string one, string other)

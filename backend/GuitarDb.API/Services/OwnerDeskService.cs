@@ -93,15 +93,16 @@ public class OwnerDeskService
             var books = await _mongoDbService.GetTransactionsAsync();
             var purchases = await _store.GetPurchasesAsync(now - FollowPurchasesFor);
             await CheckParcelsAsync(purchases, now);
+            // Trade-ins are matched alongside purchases, so two alike guitars are still not guessed at.
+            var tradeIns = await _mongoDbService.GetAllTradeInRequestsAsync();
+            purchases.AddRange(OwnerTaskRules.TradedIn(tradeIns, now - FollowPurchasesFor));
             await LinkPurchasesAsync(purchases, listings, books);
 
-            var tradeIns = await _mongoDbService.GetAllTradeInRequestsAsync();
             var holds = (await _mongoDbService.GetReservationsNeedingReviewAsync()).Where(r => r.IsActive).ToList();
             var titles = listings.ToDictionary(l => l.Id!, l => l.ListingTitle);
             string GuitarOn(Reservation r) => titles.GetValueOrDefault(r.ListingId ?? "", "a guitar");
 
-            var waiting = PurchaseRules.NotYetListed(
-                purchases.Concat(OwnerTaskRules.TradedIn(tradeIns, now - FollowPurchasesFor)), listings, books);
+            var waiting = PurchaseRules.NotYetListed(purchases, listings, books);
             var seeds = OwnerTaskRules.FromPurchases(waiting)
                 .Concat(OwnerTaskRules.FromOrders(await _mongoDbService.GetAllOrdersAsync(), now))
                 .Concat(OwnerTaskRules.FromReverb(toShip))
@@ -207,6 +208,7 @@ public class OwnerDeskService
         }
     }
 
+    /// <summary>A trade-in has no saved purchase to update; it is matched again on each sync.</summary>
     private async Task LinkAsync(ShopPurchase purchase, string listingId)
     {
         await _store.LinkPurchaseAsync(purchase.Key, listingId);
