@@ -139,13 +139,13 @@ public class OwnerDeskTests
     [Theory]
     [InlineData(TradeInOfferType.Cash, 500)]
     [InlineData(TradeInOfferType.Credit, 600)]
-    public void A_trade_in_fills_its_row_with_the_value_accepted(string type, int cost)
+    public void A_trade_in_fills_its_row_with_the_value_and_day_accepted(string type, int cost)
     {
         var listing = Listed("Ibanez RGR762 Prestige 2023 - Black", Now);
         var trade = Assert.Single(OwnerTaskRules.TradedIn([Traded(type)], Now.AddDays(-60)));
 
         Assert.Equal(listing.Id, Assert.Single(PurchaseRules.Match([trade], [listing])).Listing.Id);
-        Assert.Equal(new PurchaseFill(new DateTime(2026, 12, 25, 0, 0, 0, DateTimeKind.Utc), "Trade", trade.Reference, cost),
+        Assert.Equal(new PurchaseFill(new DateTime(2026, 12, 20, 0, 0, 0, DateTimeKind.Utc), "Trade", trade.Reference, cost),
             PurchaseRules.Plan(trade, Placeholder(listing), listing));
     }
 

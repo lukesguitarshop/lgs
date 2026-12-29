@@ -23,7 +23,7 @@ The owner's desk has three parts, all under `/admin`:
   filled on its transaction. Only blanks are filled. The cost is also replaced while it is still
   the untouched asking price the scraper put there; that row is flagged "action needed". Rows
   already sold, or with a profit, keep their figures. Two alike guitars are not guessed at.
-  A trade-in finished on the website fills the same way: source "Trade", the day it was received,
+  A trade-in finished on the website fills the same way: source "Trade", the day the offer was accepted,
   and the accepted cash or credit offer as the cost. The label's cost is not recorded, so add it.
 - Offers and messages raise alerts, never tasks.
 

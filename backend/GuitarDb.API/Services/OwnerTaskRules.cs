@@ -79,17 +79,19 @@ public static class OwnerTaskRules
     /// <summary>
     /// A finished trade-in is a guitar in hand that still has to go up for sale. What it cost
     /// is the accepted offer, in cash or in store credit; the prepaid label is not recorded.
+    /// The books date it from the day that offer was accepted.
     /// </summary>
     public static IEnumerable<ShopPurchase> TradedIn(IEnumerable<TradeInRequest> requests, DateTime since) =>
         requests.Where(r => r.Payout.CompletedAt >= since)
-            .Select(r => new ShopPurchase
+            .Select(r => (Request: r, Accepted: r.Offers.LastOrDefault(o => o.AcceptedAt != null)))
+            .Select(t => new ShopPurchase
             {
-                Key = $"traded:{r.Id}",
+                Key = $"traded:{t.Request.Id}",
                 Source = "Trade",
-                Reference = r.Id!,
-                Title = $"{r.Brand} {r.Model}".Trim(),
-                BoughtAt = r.Shipping.ReceivedAt ?? r.CreatedAt,
-                Total = ValueGiven(r.Offers.LastOrDefault(o => o.AcceptedAt != null)),
+                Reference = t.Request.Id!,
+                Title = $"{t.Request.Brand} {t.Request.Model}".Trim(),
+                BoughtAt = t.Accepted?.AcceptedAt ?? t.Request.CreatedAt,
+                Total = ValueGiven(t.Accepted),
                 Arrived = true
             });
 
