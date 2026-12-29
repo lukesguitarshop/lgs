@@ -146,6 +146,17 @@ public class OwnerDeskStore
         return result.ModifiedCount > 0;
     }
 
+    /// <summary>
+    /// Takes down the "Receive" and "Check over and photograph" cards the board made before a
+    /// guitar had a single "List" card. Hidden rather than ticked off: they may not be done.
+    /// </summary>
+    public Task HideOldStepCardsAsync() =>
+        _tasks.UpdateManyAsync(
+            Builders<OwnerTask>.Filter.Eq(t => t.Source, OwnerTaskSource.Shop)
+                & Builders<OwnerTask>.Filter.Ne(t => t.Status, OwnerTaskStatus.Done)
+                & Builders<OwnerTask>.Filter.Regex(t => t.Key, new MongoDB.Bson.BsonRegularExpression(":(receive|prep)$")),
+            Builders<OwnerTask>.Update.Set(t => t.Dismissed, true));
+
     public Task ReopenAutomaticTaskAsync(string key) =>
         _tasks.UpdateOneAsync(t => t.Key == key && t.AutoFinished && !t.Dismissed,
             Builders<OwnerTask>.Update

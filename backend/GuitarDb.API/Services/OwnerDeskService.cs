@@ -109,6 +109,7 @@ public class OwnerDeskService
                 .Concat(OwnerTaskRules.FromHolds(holds, GuitarOn))
                 .ToList();
 
+            await _store.HideOldStepCardsAsync();
             var plan = OwnerTaskRules.Plan(seeds, await _store.GetAutomaticTasksAsync(OwnerTaskSource.Shop), uncheckedKinds);
             foreach (var seed in plan.Add)
             {

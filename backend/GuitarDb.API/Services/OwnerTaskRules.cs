@@ -11,8 +11,8 @@ public record TaskSyncPlan(List<TaskSeed> Add, List<OwnerTask> Finish, List<Owne
 
 /// <summary>
 /// Works out the shop's own tasks from its records. They follow a guitar from the day it is
-/// bought to the day it ships: receive it, check it over and photograph it, list it, pack
-/// and ship it. Offers and messages are not tasks (they raise alerts). Each has a key naming
+/// bought to the day it ships: list it (one card, which covers it arriving and its photos),
+/// then pack and ship it. Offers and messages are not tasks (they raise alerts). Each has a key naming
 /// the thing it is about, so the same order never gets two tasks, and a task whose reason
 /// has gone away (listed, shipped) can be ticked off.
 /// </summary>
@@ -120,19 +120,13 @@ public static class OwnerTaskRules
         !string.IsNullOrWhiteSpace(reference)
         && shopKeys.Any(k => k.Split(':').Contains(reference.Trim().TrimStart('#').ToLowerInvariant()));
 
-    /// <summary>The steps between buying a guitar and having it for sale, for guitars not listed yet.</summary>
+    /// <summary>One card per guitar not listed yet. Arriving and photos are part of listing it, not cards of their own.</summary>
     public static IEnumerable<TaskSeed> FromPurchases(IEnumerable<ShopPurchase> purchases)
     {
         foreach (var p in purchases)
         {
             var notes = $"Bought from {p.Source}, order {p.Reference}"
                 + (string.IsNullOrEmpty(p.Tracking) ? "" : $". {p.Carrier} {p.Tracking}".TrimEnd());
-            if (!p.Arrived)
-            {
-                yield return new($"{p.Key}:receive", $"Receive {p.Title}", "/admin", Notes: notes);
-                continue;
-            }
-            yield return new($"{p.Key}:prep", $"Check over and photograph {p.Title}", "/admin", Notes: notes);
             yield return new($"{p.Key}:list", $"List {p.Title}", "/admin?tab=listings", Notes: notes);
         }
     }

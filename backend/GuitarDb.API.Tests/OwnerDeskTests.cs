@@ -38,10 +38,10 @@ public class OwnerDeskTests
     // ---- Purchases ----
 
     [Fact]
-    public void A_guitar_on_its_way_is_received_first_and_listed_once_it_is_here()
+    public void A_bought_guitar_has_one_card_whether_or_not_it_has_arrived()
     {
-        Assert.Equal(["reverb:271001:receive"], Keys(PurchaseRules.FromReverb(Bought("shipped"))!));
-        Assert.Equal(["reverb:271001:prep", "reverb:271001:list"], Keys(PurchaseRules.FromReverb(Bought("received"))!));
+        Assert.Equal(["reverb:271001:list"], Keys(PurchaseRules.FromReverb(Bought("shipped"))!));
+        Assert.Equal(["reverb:271001:list"], Keys(PurchaseRules.FromReverb(Bought("received"))!));
     }
 
     [Fact]

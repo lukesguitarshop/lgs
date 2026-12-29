@@ -7,7 +7,8 @@ The owner's desk has three parts, all under `/admin`:
   a trade-in accepted or cancelled). Emails go out through `EmailService`, like all shop email.
 - **Task board** (`/admin/tasks`). `OwnerDeskService` runs every 10 minutes. It reads what the shop
   bought on Reverb, website orders, Reverb orders to ship, trade-ins and holds, and adds or ticks
-  off tasks to match. A bought guitar goes: receive, check over and photograph, list, ship.
+  off tasks to match. A bought guitar gets one card, "List ...", which
+  covers it arriving and its photos. "Ship ..." comes when it sells.
 - **Daily brief.** A Claude cloud scheduled task runs at 7 AM Eastern. It reads the shop's inbox,
   sends what it found to the API, and the brief shows at the top of the board.
 
