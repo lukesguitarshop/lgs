@@ -40,6 +40,7 @@ public class ReverbSalesService
         _emailService = emailService;
         _logger = logger;
         Enabled = configuration.GetValue("ReverbApi:SyncSales", true);
+        ChecksReverbInBackground = Enabled && configuration.GetValue("ReverbApi:BackgroundChecks", true);
     }
 
     /// <summary>
@@ -47,6 +48,12 @@ public class ReverbSalesService
     /// orders are shown there, but nothing is written, emailed or sent to Reverb.
     /// </summary>
     public bool Enabled { get; }
+
+    /// <summary>
+    /// False while ReverbApi:BackgroundChecks is off: nothing asks Reverb about orders on a
+    /// timer, but opening the Reverb Orders tab still settles sales and adds tracking.
+    /// </summary>
+    public bool ChecksReverbInBackground { get; }
 
     /// <summary>Everything Reverb has touched in the last month.</summary>
     public async Task SyncRecentAsync(CancellationToken cancellationToken)
@@ -197,7 +204,7 @@ public class ReverbSalesSyncService : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!_sales.Enabled) return;
+        if (!_sales.ChecksReverbInBackground) return;
 
         while (!stoppingToken.IsCancellationRequested)
         {

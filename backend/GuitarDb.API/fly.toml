@@ -20,3 +20,12 @@ primary_region = 'ord'
   memory = '512mb'
   cpu_kind = 'shared'
   cpus = 1
+
+# Automatic Reverb checks are paused while Reverb reviews the shop's account (2026-12-29).
+# Delete this whole block to turn them back on.
+[env]
+  ReverbApi__BackgroundChecks = 'false'
+  DealFinder__Incremental__Enabled = 'false'
+  DealFinder__Schedule__Enabled = 'false'
+  # Sweetwater scans look up sold prices on Reverb.
+  DealFinder__Sweetwater__Enabled = 'false'

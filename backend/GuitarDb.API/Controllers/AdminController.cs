@@ -1621,6 +1621,8 @@ public class AdminController : ControllerBase
     {
         var maxAge = TimeSpan.FromMinutes(_configuration.GetValue<int>("DealFinder:Incremental:OnOpenMaxAgeMinutes", 5));
         var last = _dealFinderService.LastQuickCheckAt;
+        if (!_configuration.GetValue("ReverbApi:BackgroundChecks", true))
+            return Ok(new { ran = false, lastQuickCheckAt = last });
 
         if (last is not null && DateTime.UtcNow - last.Value < maxAge)
             return Ok(new { ran = false, lastQuickCheckAt = last });

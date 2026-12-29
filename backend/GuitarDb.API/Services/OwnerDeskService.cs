@@ -49,6 +49,7 @@ public class OwnerDeskService
     private readonly MongoDbService _mongoDbService;
     private readonly ReverbOrdersClient _reverb;
     private readonly ReverbSalesService _reverbSales;
+    private readonly bool _paused;
     private readonly UpsTrackingService _ups;
     private readonly OwnerAlertService _alerts;
     private readonly ILogger<OwnerDeskService> _logger;
@@ -56,12 +57,13 @@ public class OwnerDeskService
     private readonly Dictionary<string, DateTime> _parcelsChecked = new();
 
     public OwnerDeskService(OwnerDeskStore store, MongoDbService mongoDbService, ReverbOrdersClient reverb,
-        ReverbSalesService reverbSales, UpsTrackingService ups, OwnerAlertService alerts, ILogger<OwnerDeskService> logger)
+        ReverbSalesService reverbSales, UpsTrackingService ups, OwnerAlertService alerts, IConfiguration configuration, ILogger<OwnerDeskService> logger)
     {
         _store = store;
         _mongoDbService = mongoDbService;
         _reverb = reverb;
         _reverbSales = reverbSales;
+        _paused = !configuration.GetValue("ReverbApi:BackgroundChecks", true);
         _ups = ups;
         _alerts = alerts;
         _logger = logger;
@@ -81,7 +83,9 @@ public class OwnerDeskService
             List<ReverbOrder> toShip = new();
             try
             {
-                toShip = await ReadAllAsync(page => _reverb.GetOrdersAsync(true, page, 50, null, cancellationToken));
+                // Paused counts as unchecked, so open "ship it" tasks are not ticked off.
+                if (_paused) uncheckedKinds.Add("reverb-sale");
+                else toShip = await ReadAllAsync(page => _reverb.GetOrdersAsync(true, page, 50, null, cancellationToken));
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
@@ -144,8 +148,8 @@ public class OwnerDeskService
 
     private async Task ReadReverbPurchasesAsync(DateTime now, CancellationToken cancellationToken)
     {
-        // Off on the dev site, which has the real shop's key.
-        if (!_reverbSales.Enabled) return;
+        // Off on the dev site, which has the real shop's key, and while background checks are paused.
+        if (!_reverbSales.ChecksReverbInBackground) return;
         try
         {
             var orders = await ReadAllAsync(page =>
