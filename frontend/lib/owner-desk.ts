@@ -25,6 +25,9 @@ export interface OwnerTask {
   /** The Gmail link of the email it came from. */
   email?: string | null;
   source: 'owner' | 'shop' | 'brief';
+  /** Set when the brief ticked off one of the owner's own tasks: what showed it was done, and the email if there was one. */
+  doneNote?: string | null;
+  doneEmail?: string | null;
   createdAt: string;
   completedAt: string | null;
 }

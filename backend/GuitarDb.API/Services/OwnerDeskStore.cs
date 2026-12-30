@@ -151,6 +151,23 @@ public class OwnerDeskStore
     }
 
     /// <summary>
+    /// Ticks off one of the owner's own tasks, noting what showed it was done. Its words stay
+    /// as they are, and one the owner has reopened is left alone.
+    /// </summary>
+    public async Task<bool> FinishOwnTaskAsync(string id, string note, string? email)
+    {
+        var result = await _tasks.UpdateOneAsync(
+            t => t.Id == id && t.Source == OwnerTaskSource.Owner && t.Status != OwnerTaskStatus.Done && !t.KeepOpen,
+            Builders<OwnerTask>.Update
+                .Set(t => t.Status, OwnerTaskStatus.Done)
+                .Set(t => t.AutoFinished, true)
+                .Set(t => t.DoneNote, note)
+                .Set(t => t.DoneEmail, email)
+                .Set(t => t.CompletedAt, DateTime.UtcNow));
+        return result.ModifiedCount > 0;
+    }
+
+    /// <summary>
     /// Takes down the "Receive" and "Check over and photograph" cards the board made before a
     /// guitar had a single "List" card. Hidden rather than ticked off: they may not be done.
     /// </summary>

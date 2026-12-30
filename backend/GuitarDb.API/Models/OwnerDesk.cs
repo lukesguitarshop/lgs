@@ -103,7 +103,7 @@ public class OwnerTask
 
     /// <summary>
     /// What an automatic task is about ("order:65f…"), unique. The owner's own tasks have
-    /// none, which is also what keeps the brief from ever touching them.
+    /// none. The brief can tick those off with proof, and nothing more.
     /// </summary>
     [BsonElement("key")]
     [BsonIgnoreIfNull]
@@ -115,6 +115,20 @@ public class OwnerTask
     /// </summary>
     [BsonElement("auto_finished")]
     public bool AutoFinished { get; set; }
+
+    /// <summary>What showed the brief that one of the owner's own tasks was done.</summary>
+    [BsonElement("done_note")]
+    [BsonIgnoreIfNull]
+    public string? DoneNote { get; set; }
+
+    /// <summary>The Gmail link of the email that showed it, if it was an email.</summary>
+    [BsonElement("done_email")]
+    [BsonIgnoreIfNull]
+    public string? DoneEmail { get; set; }
+
+    /// <summary>The owner reopened it after the brief ticked it off, so the brief leaves it alone.</summary>
+    [BsonElement("keep_open")]
+    public bool KeepOpen { get; set; }
 
     /// <summary>An automatic task the owner deleted. Kept, hidden, so the next brief does not add it back.</summary>
     [BsonElement("dismissed")]

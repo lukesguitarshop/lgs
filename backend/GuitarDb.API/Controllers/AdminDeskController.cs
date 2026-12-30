@@ -147,6 +147,8 @@ public class AdminDeskController : ControllerBase
         task.DueDate = string.IsNullOrEmpty(request.DueDate) ? null : request.DueDate;
         if (task.Status != request.Status)
         {
+            if (task.Source == OwnerTaskSource.Owner && task.AutoFinished) task.KeepOpen = true;
+            task.DoneNote = task.DoneEmail = null;
             task.Status = request.Status!;
             task.CompletedAt = request.Status == OwnerTaskStatus.Done ? DateTime.UtcNow : null;
             task.AutoFinished = false;

@@ -283,6 +283,22 @@ public class OwnerDeskTests
         Assert.Equal(kept, OwnerDeskService.GmailLink(link) != null);
 
     [Fact]
+    public void A_link_to_one_message_in_a_thread_is_kept_as_gmail_wrote_it()
+    {
+        const string link = "https://mail.google.com/mail/?authuser=shop@example.test#all/thread-f:18|msg-f:19";
+        Assert.Equal(link, OwnerDeskService.GmailLink(link));
+    }
+
+    [Fact]
+    public void A_guitar_counts_as_listed_from_when_the_shop_had_it()
+    {
+        var added = MongoDB.Bson.ObjectId.GenerateNewId(Now).ToString();
+        Assert.Equal(Now, OwnerDeskService.FirstListed(new MyListing { Id = added, ListedAt = Now.AddDays(-4) }), TimeSpan.FromSeconds(1));
+        Assert.Equal(Now, OwnerDeskService.FirstListed(new MyListing { Id = added }), TimeSpan.FromSeconds(1));
+        Assert.Equal(Now.AddDays(1), OwnerDeskService.FirstListed(new MyListing { Id = added, ListedAt = Now.AddDays(1) }));
+    }
+
+    [Fact]
     public void A_rerun_is_going_until_its_brief_arrives_or_it_takes_too_long()
     {
         Assert.False(BriefRunner.IsRunning(null, null, Now));

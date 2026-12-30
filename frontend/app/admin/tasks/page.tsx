@@ -91,7 +91,7 @@ export default function TasksPage() {
 
   const move = async (task: OwnerTask, status: TaskStatus) => {
     // On screen at once; put right from the server if the save fails.
-    replace({ ...task, status, completedAt: status === 'done' ? new Date().toISOString() : null });
+    replace({ ...task, status, completedAt: status === 'done' ? new Date().toISOString() : null, doneNote: null, doneEmail: null });
     try {
       await updateTask(task.id, { ...task, status });
     } catch (err) {
@@ -299,6 +299,12 @@ function TaskCard({
     <li className="border border-border bg-background px-4 pb-1 pt-3">
       <p className={`break-words text-[15px] font-medium leading-snug ${done ? 'text-foreground/50 line-through' : ''}`}>{task.title}</p>
       {task.notes && !done && <p className="mt-1 whitespace-pre-line break-words text-[13px] text-foreground/65">{task.notes}</p>}
+      {done && task.doneNote && (
+        <p className="mt-1 break-words text-[13px] text-foreground/65">
+          Ticked off by the brief: {task.doneNote}{' '}
+          {task.doneEmail && <EmailLink href={task.doneEmail} about={task.doneNote} />}
+        </p>
+      )}
       {(due || source || task.email) && (
         <p className="mt-1.5 flex flex-wrap gap-x-3 text-xs text-foreground/55">
           {due && <span className={due.late ? 'font-semibold text-primary' : ''}>{due.text}</span>}

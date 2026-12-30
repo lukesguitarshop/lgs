@@ -43,9 +43,16 @@ public class BriefItemConverter : JsonConverter<BriefItem>
 
 public record BriefReportSection(string? Title, List<BriefItem>? Items);
 
+/// <summary>One of the owner's own tasks that Claude found done. It needs proof: an email, or a guitar the shop now lists.</summary>
+/// <param name="Why">What showed it, in a few words.</param>
+/// <param name="Email">The Gmail link of the email.</param>
+/// <param name="Listing">The id of the shop listing.</param>
+public record BriefDone(string? Id, string? Why, string? Email = null, string? Listing = null);
+
 /// <param name="Finish">Keys of the brief's own tasks that turned out to be done.</param>
+/// <param name="Done">The owner's own tasks that turned out to be done.</param>
 public record BriefReport(string? Headline, List<BriefReportSection>? Sections, List<BriefPurchase>? Purchases,
-    List<BriefTask>? Tasks, List<string>? Finish);
+    List<BriefTask>? Tasks, List<string>? Finish, List<BriefDone>? Done = null);
 
 /// <summary>
 /// Keeps the owner's task board in step with the shop, and trades with the daily brief:
@@ -287,10 +294,17 @@ public class OwnerDeskService
                 })
             },
             money = new { sales = month.Count, profit, expenses, net = profit - expenses },
+            listed = (await _mongoDbService.GetAllListingCardsForAdminAsync()).Where(l => l.SellerId == null && FirstListed(l) >= since)
+                .Select(l => new { l.Id, title = l.ListingTitle, at = FirstListed(l) }),
             purchases = (await _store.GetPurchasesAsync(now - FollowPurchasesFor)).Where(p => p.ListingId == null)
                 .Select(p => new { p.Source, p.Reference, p.Title, p.BoughtAt, p.Arrived }),
             tasks = board.Where(t => t.Status != OwnerTaskStatus.Done)
-                .Select(t => new { t.Key, t.Source, t.Title, t.Notes, t.Status, t.DueDate, t.Email }),
+                .Select(t => new
+                {
+                    // An id is what lets Claude tick off an owner's task, so only those it may have one.
+                    id = t.Source == OwnerTaskSource.Owner && !t.KeepOpen ? t.Id : null,
+                    t.Key, t.Source, t.Title, t.Notes, t.Status, t.DueDate, t.Email, t.CreatedAt
+                }),
             // Done or thrown away: not to be suggested again.
             closedKeys = (await _store.GetAutomaticTasksAsync(OwnerTaskSource.Brief))
                 .Where(t => t.Dismissed || t.Status == OwnerTaskStatus.Done).Select(t => t.Key)
@@ -299,7 +313,8 @@ public class OwnerDeskService
 
     /// <summary>
     /// Files Claude's report. Claude can add tasks and finish its own; every key it gives is
-    /// put under "brief:", so nothing it sends can reach the shop's tasks or the owner's.
+    /// put under "brief:", so no key can reach the shop's tasks or the owner's. The owner's it
+    /// can only tick off, by id and with proof.
     /// </summary>
     public async Task<object> PublishBriefAsync(BriefReport report, CancellationToken cancellationToken)
     {
@@ -340,6 +355,12 @@ public class OwnerDeskService
             if (await _store.FinishAutomaticTaskAsync(key, OwnerTaskSource.Brief)) finished++;
         }
 
+        var ticked = 0;
+        foreach (var done in (report.Done ?? new()).Take(MaxItems))
+        {
+            if (await FinishOwnTaskAsync(done)) ticked++;
+        }
+
         var brief = new DailyBrief
         {
             Day = ShopCalendar.Today().ToString("yyyy-MM-dd"),
@@ -348,7 +369,34 @@ public class OwnerDeskService
         };
         await _store.SaveBriefAsync(brief);
         await _alerts.RaiseAsync(OwnerAlertType.Brief, $"brief:{brief.Day}", "Your daily brief is ready", brief.Headline, "/admin/tasks");
-        return new { brief.Day, purchases, added, finished };
+        return new { brief.Day, purchases, added, finished, ticked };
+    }
+
+    private async Task<bool> FinishOwnTaskAsync(BriefDone done)
+    {
+        if (!MongoDB.Bson.ObjectId.TryParse(done.Id, out _)) return false;
+        var note = Clip(done.Why, 200);
+        if (note.Length == 0) return false;
+
+        var email = GmailLink(done.Email);
+        if (email == null)
+        {
+            var task = await _store.GetTaskAsync(done.Id!);
+            var listing = (await _mongoDbService.GetAllListingCardsForAdminAsync()).FirstOrDefault(l => l.Id == done.Listing && l.SellerId == null);
+            // A guitar that was up before the task was written is not the one it is about.
+            if (task == null || listing == null || FirstListed(listing) < task.CreatedAt) return false;
+        }
+        return await _store.FinishOwnTaskAsync(done.Id!, note, email);
+    }
+
+    /// <summary>
+    /// When the shop first had this listing up. Its Reverb date can be days older than the
+    /// import that brought it here, and a hand-made one may have no date.
+    /// </summary>
+    public static DateTime FirstListed(MyListing listing)
+    {
+        var added = MongoDB.Bson.ObjectId.TryParse(listing.Id, out var id) ? id.CreationTime : DateTime.MinValue;
+        return listing.ListedAt > added ? listing.ListedAt.Value : added;
     }
 
     private static BriefSection SectionFor(BriefReportSection section)
@@ -370,7 +418,8 @@ public class OwnerDeskService
         link?.Length <= 500 && Uri.TryCreate(link.Trim(), UriKind.Absolute, out var uri)
         && uri.Scheme == Uri.UriSchemeHttps && uri.Host == "mail.google.com" && uri.IsDefaultPort
         && uri.UserInfo.Length == 0 && uri.AbsolutePath.StartsWith("/mail/")
-            ? uri.AbsoluteUri : null;
+            // Gmail's own links to one message in a thread hold a plain "|".
+            ? uri.AbsoluteUri.Replace("%7C", "|") : null;
 
     /// <summary>"brief:ein", whether Claude wrote "ein", "brief:ein" or "EIN!". Null when nothing usable is left.</summary>
     public static string? KeyFor(string? key)
