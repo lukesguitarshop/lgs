@@ -12,13 +12,14 @@ export interface OwnerAlert {
   createdAt: string;
 }
 
-export type TaskStatus = 'todo' | 'doing' | 'done';
+export type TaskStatus = 'todo' | 'done';
 
 export interface OwnerTask {
   id: string;
   title: string;
   notes: string;
-  status: TaskStatus;
+  /** 'doing' is from when the board had a third column; those tasks show under To do. */
+  status: TaskStatus | 'doing';
   /** A calendar day, "yyyy-MM-dd". */
   dueDate: string | null;
   path: string | null;
@@ -65,7 +66,7 @@ export const deleteTask = (id: string) => api.authDelete<null>(`${DESK}/tasks/${
 export function columnTasks(tasks: OwnerTask[], status: TaskStatus): OwnerTask[] {
   const newest = (a: string | null, b: string | null) => (b ?? '').localeCompare(a ?? '');
   return tasks
-    .filter((t) => t.status === status)
+    .filter((t) => (t.status === 'done') === (status === 'done'))
     .sort((a, b) =>
       status === 'done'
         ? newest(a.completedAt, b.completedAt)

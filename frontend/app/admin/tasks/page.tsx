@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, Check, Loader2, Mail, Pencil, Play, Plus, RefreshCw, Trash2, Undo2 } from 'lucide-react';
+import { ArrowRight, Check, Loader2, Mail, Pencil, Plus, RefreshCw, Trash2, Undo2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -29,7 +29,6 @@ import {
 
 const COLUMNS: { status: TaskStatus; label: string; empty: string }[] = [
   { status: 'todo', label: 'To do', empty: 'Nothing to do.' },
-  { status: 'doing', label: 'Doing', empty: 'Press Start on a task to move it here.' },
   { status: 'done', label: 'Done', empty: 'Finished tasks stay here for two weeks.' },
 ];
 
@@ -195,7 +194,7 @@ export default function TasksPage() {
       {loading ? (
         <Loader2 className="mx-auto my-12 h-6 w-6 animate-spin text-foreground/50" aria-label="Loading tasks" />
       ) : (
-        <div className="grid items-start gap-5 lg:grid-cols-3">
+        <div className="grid items-start gap-5 lg:grid-cols-2">
           {COLUMNS.map(({ status, label, empty }) => {
             const tasks = columnTasks(board.tasks, status);
             return (
@@ -320,16 +319,6 @@ function TaskCard({
         ) : (
           <button type="button" className={action} onClick={() => onMove(task, 'done')}>
             <Check className="h-4 w-4" /> Done
-          </button>
-        )}
-        {task.status === 'todo' && (
-          <button type="button" className={action} onClick={() => onMove(task, 'doing')}>
-            <Play className="h-3.5 w-3.5" /> Start
-          </button>
-        )}
-        {task.status === 'doing' && (
-          <button type="button" className={action} onClick={() => onMove(task, 'todo')}>
-            <Undo2 className="h-4 w-4" /> To do
           </button>
         )}
         <button type="button" className={action} onClick={() => onEdit(task)}>

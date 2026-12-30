@@ -21,9 +21,10 @@ describe('columnTasks', () => {
       task('new', { createdAt: '2026-12-20T00:00:00Z' }),
       task('later', { dueDate: '2027-01-04' }),
       task('soon', { dueDate: '2026-12-29' }),
-      task('other column', { status: 'doing' }),
+      task('from the old Doing column', { status: 'doing', createdAt: '2026-11-01T00:00:00Z' }),
+      task('finished', { status: 'done' }),
     ];
-    expect(columnTasks(tasks, 'todo').map((t) => t.id)).toEqual(['soon', 'later', 'new', 'old']);
+    expect(columnTasks(tasks, 'todo').map((t) => t.id)).toEqual(['soon', 'later', 'new', 'old', 'from the old Doing column']);
   });
 
   it('puts the latest finished first', () => {
