@@ -63,6 +63,8 @@ builder.Services.AddSingleton<OwnerDeskStore>();
 builder.Services.AddHttpClient<WebPushSender>(client => client.Timeout = TimeSpan.FromSeconds(10));
 builder.Services.AddSingleton<OwnerAlertService>();
 builder.Services.AddSingleton<OwnerDeskService>();
+builder.Services.AddHttpClient(nameof(BriefRunner), client => client.Timeout = TimeSpan.FromSeconds(30));
+builder.Services.AddSingleton<BriefRunner>();
 builder.Services.AddHostedService<OwnerDeskSyncService>();
 
 // Register ReservationService — shared enforcement + balance calculation for holds,

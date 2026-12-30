@@ -22,6 +22,8 @@ export interface OwnerTask {
   /** A calendar day, "yyyy-MM-dd". */
   dueDate: string | null;
   path: string | null;
+  /** The Gmail link of the email it came from. */
+  email?: string | null;
   source: 'owner' | 'shop' | 'brief';
   createdAt: string;
   completedAt: string | null;
@@ -30,13 +32,16 @@ export interface OwnerTask {
 export interface DailyBrief {
   day: string;
   headline: string;
-  sections: { title: string; items: string[] }[];
+  /** `emails` holds the Gmail link behind each item, in the same order. Briefs from before the links have none. */
+  sections: { title: string; items: string[]; emails?: (string | null)[] }[];
   createdAt: string;
 }
 
 export interface Board {
   tasks: OwnerTask[];
   brief: DailyBrief | null;
+  /** A rerun is under way, and its brief has not arrived yet. */
+  briefRunning?: boolean;
 }
 
 export type TaskDraft = Pick<OwnerTask, 'title' | 'notes' | 'status' | 'dueDate'>;
@@ -47,6 +52,7 @@ export const getAlerts = () => api.authGet<{ unread: number; alerts: OwnerAlert[
 export const markAlertRead = (id: string) => api.authPost<null>(`${DESK}/alerts/${id}/read`);
 export const markAllAlertsRead = () => api.authPost<null>(`${DESK}/alerts/read-all`);
 export const getBoard = () => api.authGet<Board>(`${DESK}/board`);
+export const runBrief = () => api.authPost<null>(`${DESK}/brief/run`);
 export const addTask = (task: TaskDraft) => api.authPost<OwnerTask>(`${DESK}/tasks`, task);
 export const updateTask = (id: string, { title, notes, status, dueDate }: TaskDraft) =>
   api.authPut<OwnerTask>(`${DESK}/tasks/${id}`, { title, notes, status, dueDate });

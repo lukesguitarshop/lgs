@@ -14,12 +14,14 @@ public class AdminDeskController : ControllerBase
     private readonly OwnerDeskStore _store;
     private readonly OwnerAlertService _alerts;
     private readonly WebPushSender _push;
+    private readonly BriefRunner _briefRunner;
 
-    public AdminDeskController(OwnerDeskStore store, OwnerAlertService alerts, WebPushSender push)
+    public AdminDeskController(OwnerDeskStore store, OwnerAlertService alerts, WebPushSender push, BriefRunner briefRunner)
     {
         _store = store;
         _alerts = alerts;
         _push = push;
+        _briefRunner = briefRunner;
     }
 
     [HttpGet("alerts")]
@@ -78,11 +80,21 @@ public class AdminDeskController : ControllerBase
     });
 
     [HttpGet("board")]
-    public async Task<IActionResult> GetBoard() => Ok(new
+    public async Task<IActionResult> GetBoard()
     {
-        tasks = await _store.GetBoardAsync(),
-        brief = await _store.GetLatestBriefAsync()
-    });
+        var brief = await _store.GetLatestBriefAsync();
+        return Ok(new { tasks = await _store.GetBoardAsync(), brief, briefRunning = _briefRunner.IsRunning(brief?.CreatedAt) });
+    }
+
+    /// <summary>Has Claude write today's brief again. It shows up on the board a few minutes later.</summary>
+    [HttpPost("brief/run")]
+    public async Task<IActionResult> RunBrief(CancellationToken cancellationToken)
+    {
+        var last = await _store.GetLatestBriefAsync();
+        return await _briefRunner.StartAsync(last?.CreatedAt, cancellationToken) is { } error
+            ? StatusCode(StatusCodes.Status502BadGateway, new { error })
+            : NoContent();
+    }
 
     public record TaskRequest(string? Title, string? Notes, string? Status, string? DueDate);
 

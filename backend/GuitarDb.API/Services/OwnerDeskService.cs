@@ -1,18 +1,50 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using GuitarDb.API.Models;
 using GuitarDb.API.Models.Reverb;
 
 namespace GuitarDb.API.Services;
 
 /// <summary>A purchase Claude read in an email.</summary>
+/// <param name="Email">The email's Gmail link.</param>
 public record BriefPurchase(string? Source, string? Reference, string? Title, DateTime? BoughtAt = null, decimal? Total = null,
-    string? Carrier = null, string? Tracking = null, bool Arrived = false, bool Cancelled = false);
+    string? Carrier = null, string? Tracking = null, bool Arrived = false, bool Cancelled = false, string? Email = null);
 
 /// <param name="Key">A short name Claude keeps using for this job, so it is not added twice.</param>
 /// <param name="Reference">The order number it is about, if any.</param>
-public record BriefTask(string? Key, string? Title, string? Notes = null, string? DueDate = null, string? Reference = null);
+/// <param name="Email">The Gmail link of the email it came from.</param>
+public record BriefTask(string? Key, string? Title, string? Notes = null, string? DueDate = null, string? Reference = null, string? Email = null);
+
+/// <summary>One line of the brief: plain text, or {"text", "email"} when an email is behind it.</summary>
+[JsonConverter(typeof(BriefItemConverter))]
+public record BriefItem(string? Text, string? Email = null);
+
+public class BriefItemConverter : JsonConverter<BriefItem>
+{
+    public override BriefItem Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        using var json = JsonDocument.ParseValue(ref reader);
+        var root = json.RootElement;
+        return root.ValueKind == JsonValueKind.Object ? new(Text(root, "text"), Text(root, "email")) : new(AsText(root));
+    }
+
+    public override void Write(Utf8JsonWriter writer, BriefItem value, JsonSerializerOptions options)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("text", value.Text);
+        writer.WriteString("email", value.Email);
+        writer.WriteEndObject();
+    }
+
+    private static string? Text(JsonElement item, string name) => item.TryGetProperty(name, out var value) ? AsText(value) : null;
+
+    private static string? AsText(JsonElement value) => value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+}
+
+public record BriefReportSection(string? Title, List<BriefItem>? Items);
 
 /// <param name="Finish">Keys of the brief's own tasks that turned out to be done.</param>
-public record BriefReport(string? Headline, List<BriefSection>? Sections, List<BriefPurchase>? Purchases,
+public record BriefReport(string? Headline, List<BriefReportSection>? Sections, List<BriefPurchase>? Purchases,
     List<BriefTask>? Tasks, List<string>? Finish);
 
 /// <summary>
@@ -225,9 +257,10 @@ public class OwnerDeskService
         await SyncAsync(cancellationToken);
 
         var now = DateTime.UtcNow;
-        var last = await _store.GetLatestBriefAsync();
-        var since = last != null && last.CreatedAt > now.AddDays(-7) ? last.CreatedAt : now.AddDays(-1);
         var today = ShopCalendar.Today();
+        // A rerun replaces today's brief, so it has to cover everything that one did.
+        var last = await _store.GetLatestBriefBeforeAsync(today.ToString("yyyy-MM-dd"));
+        var since = last != null && last.CreatedAt > now.AddDays(-7) ? last.CreatedAt : now.AddDays(-1);
         var month = (await _mongoDbService.GetTransactionsAsync(today.Year, today.Month))
             .Where(t => t.TransactionType != "for_sale").ToList();
         var expenses = (await _mongoDbService.GetExtraExpensesAsync())
@@ -257,7 +290,7 @@ public class OwnerDeskService
             purchases = (await _store.GetPurchasesAsync(now - FollowPurchasesFor)).Where(p => p.ListingId == null)
                 .Select(p => new { p.Source, p.Reference, p.Title, p.BoughtAt, p.Arrived }),
             tasks = board.Where(t => t.Status != OwnerTaskStatus.Done)
-                .Select(t => new { t.Key, t.Source, t.Title, t.Notes, t.Status, t.DueDate }),
+                .Select(t => new { t.Key, t.Source, t.Title, t.Notes, t.Status, t.DueDate, t.Email }),
             // Done or thrown away: not to be suggested again.
             closedKeys = (await _store.GetAutomaticTasksAsync(OwnerTaskSource.Brief))
                 .Where(t => t.Dismissed || t.Status == OwnerTaskStatus.Done).Select(t => t.Key)
@@ -272,14 +305,17 @@ public class OwnerDeskService
     {
         var now = DateTime.UtcNow;
         var purchases = 0;
+        var purchaseEmails = new Dictionary<string, string>();
         foreach (var found in (report.Purchases ?? new()).Take(MaxItems))
         {
             if (PurchaseRules.FromEmail(found, now) is not { } purchase) continue;
             await _store.SavePurchaseAsync(purchase, fromApi: false);
             purchases++;
+            if (GmailLink(found.Email) is { } email) purchaseEmails[purchase.Key] = email;
         }
         // Turns the purchases into tasks and finance details before the brief's own tasks are weighed.
         await SyncAsync(cancellationToken);
+        foreach (var (key, email) in purchaseEmails) await _store.LinkTaskEmailAsync(OwnerTaskRules.ListKey(key), email);
 
         var shopKeys = (await _store.GetAutomaticTasksAsync(OwnerTaskSource.Shop)).Select(t => t.Key!)
             .Concat((await _store.GetPurchasesAsync(now - FollowPurchasesFor)).Select(p => p.Key)).ToList();
@@ -289,11 +325,13 @@ public class OwnerDeskService
             var title = Clip(task.Title, 200);
             if (title.Length == 0 || KeyFor(task.Key) is not { } key) continue;
             if (OwnerTaskRules.IsCovered(task.Reference, shopKeys)) continue;
+            var email = GmailLink(task.Email);
             if (await _store.AddTaskAsync(new OwnerTask
                 {
                     Key = key, Title = title, Notes = Clip(task.Notes, 1000), Source = OwnerTaskSource.Brief,
-                    DueDate = OwnerTaskRules.IsDay(task.DueDate) ? task.DueDate : null
+                    DueDate = OwnerTaskRules.IsDay(task.DueDate) ? task.DueDate : null, Email = email
                 })) added++;
+            else if (email != null) await _store.LinkTaskEmailAsync(key, email);
         }
 
         var finished = 0;
@@ -306,16 +344,33 @@ public class OwnerDeskService
         {
             Day = ShopCalendar.Today().ToString("yyyy-MM-dd"),
             Headline = Clip(report.Headline, 200),
-            Sections = (report.Sections ?? new()).Take(10).Select(s => new BriefSection
-            {
-                Title = Clip(s.Title, 80),
-                Items = (s.Items ?? new()).Take(20).Select(i => Clip(i, 400)).Where(i => i.Length > 0).ToList()
-            }).Where(s => s.Items.Count > 0).ToList()
+            Sections = (report.Sections ?? new()).Take(10).Select(SectionFor).Where(s => s.Items.Count > 0).ToList()
         };
         await _store.SaveBriefAsync(brief);
         await _alerts.RaiseAsync(OwnerAlertType.Brief, $"brief:{brief.Day}", "Your daily brief is ready", brief.Headline, "/admin/tasks");
         return new { brief.Day, purchases, added, finished };
     }
+
+    private static BriefSection SectionFor(BriefReportSection section)
+    {
+        var items = (section.Items ?? new()).Take(20).Where(i => !string.IsNullOrWhiteSpace(i?.Text)).ToList();
+        return new BriefSection
+        {
+            Title = Clip(section.Title, 80),
+            Items = items.Select(i => Clip(i.Text, 400)).ToList(),
+            Emails = items.Select(i => GmailLink(i.Email)).ToList()
+        };
+    }
+
+    /// <summary>
+    /// The link if it opens Gmail, else null. Claude writes it after reading strangers' emails,
+    /// so a link to anywhere else must not reach the board.
+    /// </summary>
+    public static string? GmailLink(string? link) =>
+        link?.Length <= 500 && Uri.TryCreate(link.Trim(), UriKind.Absolute, out var uri)
+        && uri.Scheme == Uri.UriSchemeHttps && uri.Host == "mail.google.com" && uri.IsDefaultPort
+        && uri.UserInfo.Length == 0 && uri.AbsolutePath.StartsWith("/mail/")
+            ? uri.AbsoluteUri : null;
 
     /// <summary>"brief:ein", whether Claude wrote "ein", "brief:ein" or "EIN!". Null when nothing usable is left.</summary>
     public static string? KeyFor(string? key)

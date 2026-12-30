@@ -93,6 +93,11 @@ public class OwnerTask
     [BsonElement("path")]
     public string? Path { get; set; }
 
+    /// <summary>The Gmail link of the email it came from.</summary>
+    [BsonElement("email")]
+    [BsonIgnoreIfNull]
+    public string? Email { get; set; }
+
     [BsonElement("source")]
     public string Source { get; set; } = OwnerTaskSource.Owner;
 
@@ -214,4 +219,8 @@ public class BriefSection
 
     [BsonElement("items")]
     public List<string> Items { get; set; } = new();
+
+    /// <summary>The Gmail link behind each item, in the same order; null for one that came from no email.</summary>
+    [BsonElement("emails")]
+    public List<string?> Emails { get; set; } = new();
 }

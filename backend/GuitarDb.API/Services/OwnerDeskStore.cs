@@ -127,6 +127,10 @@ public class OwnerDeskStore
         }
     }
 
+    /// <summary>Links an automatic task to the email about it, unless it has one.</summary>
+    public Task LinkTaskEmailAsync(string key, string email) =>
+        _tasks.UpdateOneAsync(t => t.Key == key && t.Email == null, Builders<OwnerTask>.Update.Set(t => t.Email, email));
+
     public Task SaveTaskAsync(OwnerTask task) => _tasks.ReplaceOneAsync(t => t.Id == task.Id, task);
 
     public Task DeleteTaskAsync(string id) => _tasks.DeleteOneAsync(t => t.Id == id);
@@ -209,6 +213,10 @@ public class OwnerDeskStore
 
     public async Task<DailyBrief?> GetLatestBriefAsync() =>
         await _briefs.Find(_ => true).SortByDescending(b => b.Day).FirstOrDefaultAsync();
+
+    /// <summary>The newest brief from a day before this one ("yyyy-MM-dd").</summary>
+    public async Task<DailyBrief?> GetLatestBriefBeforeAsync(string day) =>
+        await _briefs.Find(Builders<DailyBrief>.Filter.Lt(b => b.Day, day)).SortByDescending(b => b.Day).FirstOrDefaultAsync();
 
     public Task SaveBriefAsync(DailyBrief brief) =>
         _briefs.ReplaceOneAsync(b => b.Day == brief.Day, brief, new ReplaceOptions { IsUpsert = true });

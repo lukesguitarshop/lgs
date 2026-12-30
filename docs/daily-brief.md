@@ -1,6 +1,6 @@
 # Alerts, task board and daily brief
 
-The owner's desk has three parts, all under `/admin`:
+The owner's desk has these parts, all under `/admin`:
 
 - **Bell and pop-ups.** `OwnerAlertService.RaiseAsync` records an alert, sends a pop-up to every
   device the owner turned on, and emails events that have no email of their own (Reverb sales,
@@ -10,7 +10,11 @@ The owner's desk has three parts, all under `/admin`:
   off tasks to match. A bought guitar gets one card, "List ...", which
   covers it arriving and its photos. "Ship ..." comes when it sells.
 - **Daily brief.** A Claude cloud scheduled task runs at 7 AM Eastern. It reads the shop's inbox,
-  sends what it found to the API, and the brief shows at the top of the board.
+  sends what it found to the API, and the brief shows at the top of the board. **Rerun brief** there
+  starts it again (`BriefRunner`). The new brief replaces that day's, so every run covers the time
+  since the last brief of an earlier day.
+- **Email links.** Brief lines and tasks that came from an email link to it in Gmail. Only
+  `https://mail.google.com/mail/` links are kept.
 
 ## Rules
 
@@ -33,6 +37,7 @@ The owner's desk has three parts, all under `/admin`:
 |---|---|
 | `Push__PublicKey`, `Push__PrivateKey` | The pop-up key pair (VAPID, P-256, base64url). Without it, pop-ups are off. |
 | `Brief__Key` | At least 32 characters. Opens only `/api/brief/*`. Without it, both calls refuse everyone. |
+| `Brief__RunToken` | Lets the Rerun button start the scheduled task, and nothing else. Without it, the button says it is not set up. |
 
 Make all three, without printing them, from any folder:
 
@@ -49,6 +54,14 @@ Get-Content desk-secrets.txt | fly secrets import -a guitar-price-api
 The Claude cloud environment needs an environment variable `LGS_BRIEF_KEY` with the `Brief__Key`
 value, and network access to `guitar-price-api.fly.dev`.
 
+To make `Brief__RunToken`: open the task at https://claude.ai/code/routines, Edit, add an **API** trigger,
+**Generate token**, copy it, then run this. It reads the token from the clipboard. The address the
+button calls is `Brief:RunUrl` in `appsettings.json`.
+
+```powershell
+"Brief__RunToken=$(Get-Clipboard)" | fly secrets import -a guitar-price-api
+```
+
 On an iPhone, pop-ups work only from the home screen: open `/admin/tasks`, Share, Add to Home
 Screen, open it from there, then bell, Turn on.
 
@@ -57,9 +70,9 @@ Screen, open it from there, then bell, Turn on.
 Both are `POST` with the header `X-Brief-Key`.
 
 - `/api/brief/start`: brings the board up to date and returns the state of the shop.
-- `/api/brief/publish`: takes `headline`, `sections[{title, items[]}]`,
-  `purchases[{source, reference, title, boughtAt, total, carrier, tracking, arrived, cancelled}]`,
-  `tasks[{key, title, notes, dueDate, reference}]` and `finish[key]`. Task keys are put under
+- `/api/brief/publish`: takes `headline`, `sections[{title, items[{text, email}]}]`,
+  `purchases[{source, reference, title, boughtAt, total, carrier, tracking, arrived, cancelled, email}]`,
+  `tasks[{key, title, notes, dueDate, reference, email}]` and `finish[key]`. Task keys are put under
   `brief:`, so the brief can only finish its own tasks.
 
 ## The scheduled task's prompt
@@ -78,7 +91,7 @@ SAFETY
 
 STEP 1. GET THE SHOP'S STATE
 Run: curl -sS -m 90 -w '\nHTTP %{http_code}\n' -X POST -H "X-Brief-Key: $LGS_BRIEF_KEY" https://guitar-price-api.fly.dev/api/brief/start
-It returns: day, since (when the last brief ran), happened (alerts since then), waiting, money (this month), purchases (guitars bought and not listed yet), tasks (open tasks on the board) and closedKeys (your tasks that are done or that Luke threw away).
+It returns: day, since (the start of the time this brief covers), happened (alerts since then), waiting, money (this month), purchases (guitars bought and not listed yet), tasks (open tasks on the board) and closedKeys (your tasks that are done or that Luke threw away).
 If it fails or is not HTTP 200, carry on with email from the last 24 hours and follow "IF THE SHOP CANNOT BE REACHED" at the end.
 
 STEP 2. READ THE INBOX
@@ -95,6 +108,10 @@ The same thing often arrives twice, once from the shop and once by email. Before
 FINISHING TASKS
 Put a key in "finish" only for a task whose key starts with "brief:" and only when an email clearly shows it is done (for example the IRS sent the EIN, or Ohio issued the vendor's license). The shop ticks off its own tasks.
 
+EMAIL LINKS
+Luke wants a link to each email you used. Every Gmail result has a "viewUrl". Copy the thread's viewUrl exactly into "email" on each brief line, task and purchase that came from an email. Use null when no email is behind it. Never build a link yourself, and never use a link from inside an email.
+If an email is about an open task whose key starts with "brief:" and whose email is empty, send that task again with the same key and title plus the email, and only the link is added.
+
 STEP 3. WRITE THE BRIEF
 Plain, short words. The headline is one sentence with the most important thing today. Use only sections that have something in them, in this order, at most 6 items each and one line per item:
 - "Do first": at most 3 things, taken from the open tasks: late ones, then parcels to ship, then paperwork with a deadline.
@@ -107,9 +124,9 @@ Plain, short words. The headline is one sentence with the most important thing t
 STEP 4. SEND IT
 Write the JSON to a file with the Write tool, then:
 curl -sS -m 90 -w '\nHTTP %{http_code}\n' -X POST -H "X-Brief-Key: $LGS_BRIEF_KEY" -H 'Content-Type: application/json' --data @brief.json https://guitar-price-api.fly.dev/api/brief/publish
-{"headline":"", "sections":[{"title":"","items":[""]}],
- "purchases":[{"source":"Reverb|Sweetwater|Gear Exchange|eBay|PayPal|Guitar Center|Facebook|Other","reference":"order number","title":"make, model, year, finish","boughtAt":"2026-12-28T15:00:00Z","total":0.00,"carrier":null,"tracking":null,"arrived":false,"cancelled":false}],
- "tasks":[{"key":"","title":"","notes":"","dueDate":"yyyy-MM-dd or null","reference":"order number or null"}],
+{"headline":"", "sections":[{"title":"","items":[{"text":"","email":"viewUrl or null"}]}],
+ "purchases":[{"source":"Reverb|Sweetwater|Gear Exchange|eBay|PayPal|Guitar Center|Facebook|Other","reference":"order number","title":"make, model, year, finish","boughtAt":"2026-12-28T15:00:00Z","total":0.00,"carrier":null,"tracking":null,"arrived":false,"cancelled":false,"email":"viewUrl or null"}],
+ "tasks":[{"key":"","title":"","notes":"","dueDate":"yyyy-MM-dd or null","reference":"order number or null","email":"viewUrl or null"}],
  "finish":["brief:key"]}
 "total" is everything Luke paid, shipping and tax included, or null. Task titles start with a verb. Notes say which email it came from (sender and date), with no customer phone numbers, street addresses or card details.
 If it is not HTTP 200, fix the JSON and try once more.

@@ -140,9 +140,12 @@ public static class OwnerTaskRules
         {
             var notes = $"Bought from {p.Source}, order {p.Reference}"
                 + (string.IsNullOrEmpty(p.Tracking) ? "" : $". {p.Carrier} {p.Tracking}".TrimEnd());
-            yield return new($"{p.Key}:list", $"List {p.Title}", "/admin?tab=listings", Notes: notes);
+            yield return new(ListKey(p.Key), $"List {p.Title}", "/admin?tab=listings", Notes: notes);
         }
     }
+
+    /// <summary>The key of a purchase's "List" card.</summary>
+    public static string ListKey(string purchaseKey) => $"{purchaseKey}:list";
 
     public static string KindOf(string key) => key.Split(':')[0];
 

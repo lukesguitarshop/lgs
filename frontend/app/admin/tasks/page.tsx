@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, Check, Loader2, Pencil, Play, Plus, Trash2, Undo2 } from 'lucide-react';
+import { ArrowRight, Check, Loader2, Mail, Pencil, Play, Plus, RefreshCw, Trash2, Undo2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -18,6 +18,7 @@ import {
   deleteTask,
   dueLabel,
   getBoard,
+  runBrief,
   updateTask,
   type Board,
   type DailyBrief,
@@ -38,6 +39,9 @@ const SOURCE_LABEL: Record<OwnerTask['source'], string | null> = {
   brief: 'From the brief',
 };
 
+/** How often to look for the new brief during a rerun. */
+const CHECK_BRIEF_MS = 10_000;
+
 const messageOf = (error: unknown) => (error as { message?: string }).message || 'Something went wrong.';
 
 export default function TasksPage() {
@@ -50,6 +54,8 @@ export default function TasksPage() {
   const [quick, setQuick] = useState('');
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<OwnerTask | null>(null);
+  const [starting, setStarting] = useState(false);
+  const running = !!board.briefRunning;
 
   const load = useCallback(async () => {
     try {
@@ -70,6 +76,12 @@ export default function TasksPage() {
     return () => window.removeEventListener('focus', load);
   }, [isAdmin, load]);
 
+  useEffect(() => {
+    if (!isAdmin || !running) return;
+    const timer = setInterval(load, CHECK_BRIEF_MS);
+    return () => clearInterval(timer);
+  }, [isAdmin, running, load]);
+
   if (!isAdmin) {
     return <p className="py-16 text-center text-foreground/60">{authLoading ? 'Loading…' : 'This page is for the shop owner.'}</p>;
   }
@@ -85,6 +97,18 @@ export default function TasksPage() {
     } catch (err) {
       showToast(messageOf(err), 'error');
       load();
+    }
+  };
+
+  const rerun = async () => {
+    setStarting(true);
+    try {
+      await runBrief();
+      await load();
+    } catch (err) {
+      showToast(messageOf(err), 'error');
+    } finally {
+      setStarting(false);
     }
   };
 
@@ -118,7 +142,19 @@ export default function TasksPage() {
 
   return (
     <div className="space-y-6">
-      {board.brief && <BriefPanel brief={board.brief} />}
+      {!loading && (
+        <section aria-label="Daily brief">
+          <div className="mb-2 flex min-h-8 items-center justify-between gap-3 text-[13px] text-foreground/60">
+            <span role="status">
+              {running ? 'Writing a new brief. This takes a few minutes.' : briefLabel(board.brief)}
+            </span>
+            <Button type="button" variant="outline" size="sm" className="shrink-0" disabled={starting || running} onClick={rerun}>
+              <RefreshCw className={starting || running ? 'animate-spin' : ''} /> Rerun brief
+            </Button>
+          </div>
+          {board.brief && <BriefPanel brief={board.brief} />}
+        </section>
+      )}
 
       <form onSubmit={addQuick} className="flex gap-2">
         <Input
@@ -185,31 +221,58 @@ export default function TasksPage() {
   );
 }
 
-function BriefPanel({ brief }: { brief: DailyBrief }) {
-  const today = brief.day === toLocalDateInput();
+function briefLabel(brief: DailyBrief | null) {
+  if (!brief) return 'No brief yet';
+  if (brief.day === toLocalDateInput()) {
+    const time = new Date(brief.createdAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    return `Today's brief, ${time}`;
+  }
   const day = new Date(`${brief.day}T00:00:00Z`).toLocaleDateString('en-US', {
     weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC',
   });
+  return `Brief from ${day}`;
+}
+
+function EmailLink({ href, about }: { href: string; about: string }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={`Open the email: ${about}`}
+      className="inline-flex items-center gap-1 whitespace-nowrap text-xs text-primary hover:underline"
+    >
+      <Mail className="h-3 w-3" /> Email
+    </a>
+  );
+}
+
+function BriefPanel({ brief }: { brief: DailyBrief }) {
+  const today = brief.day === toLocalDateInput();
   return (
     <details open={today} className="group border border-border bg-muted/40">
       <summary className="cursor-pointer list-none px-5 py-4 [&::-webkit-details-marker]:hidden">
-        <span className="flex items-baseline justify-between gap-3 text-[13px] text-foreground/60">
-          <span>{today ? "Today's brief" : `Brief from ${day}`}</span>
-          <span className="shrink-0 text-primary">
+        <span className="flex items-baseline justify-between gap-3">
+          <span className="text-lg font-semibold leading-snug">{brief.headline}</span>
+          <span className="shrink-0 text-[13px] text-primary">
             <span className="group-open:hidden">Show</span>
             <span className="hidden group-open:inline">Hide</span>
           </span>
         </span>
-        <span className="mt-1 block text-lg font-semibold leading-snug">{brief.headline}</span>
       </summary>
       <div className="grid gap-x-8 gap-y-5 border-t border-border px-5 py-4 md:grid-cols-2 xl:grid-cols-3">
         {brief.sections.map((section, index) => (
           <section key={index} className="min-w-0">
             <h3 className="text-sm font-semibold">{section.title}</h3>
             <ul className="mt-1.5 list-disc space-y-1 pl-4 text-sm text-foreground/80">
-              {section.items.map((item, i) => (
-                <li key={i} className="break-words">{item}</li>
-              ))}
+              {section.items.map((item, i) => {
+                const email = section.emails?.[i];
+                return (
+                  <li key={i} className="break-words">
+                    {item} {email && <EmailLink href={email} about={item} />}
+                  </li>
+                );
+              })}
             </ul>
           </section>
         ))}
@@ -236,10 +299,11 @@ function TaskCard({
     <li className="border border-border bg-background px-4 pb-1 pt-3">
       <p className={`break-words text-[15px] font-medium leading-snug ${done ? 'text-foreground/50 line-through' : ''}`}>{task.title}</p>
       {task.notes && !done && <p className="mt-1 whitespace-pre-line break-words text-[13px] text-foreground/65">{task.notes}</p>}
-      {(due || source) && (
+      {(due || source || task.email) && (
         <p className="mt-1.5 flex flex-wrap gap-x-3 text-xs text-foreground/55">
           {due && <span className={due.late ? 'font-semibold text-primary' : ''}>{due.text}</span>}
           {source && <span>{source}</span>}
+          {task.email && <EmailLink href={task.email} about={task.title} />}
         </p>
       )}
       <div className="-mx-2 mt-1 flex items-center text-[13px] text-foreground/75">

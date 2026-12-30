@@ -262,6 +262,37 @@ public class OwnerDeskTests
         Assert.Equal(key, OwnerDeskService.KeyFor(given));
 
     [Fact]
+    public void A_brief_line_is_text_with_or_without_its_email()
+    {
+        var items = System.Text.Json.JsonSerializer.Deserialize<List<BriefItem>>(
+            """["Plain", {"text":"Linked","email":"https://mail.google.com/mail/#all/1"}, {"text":"None","email":null}]""")!;
+        Assert.Equal(new[] { "Plain", "Linked", "None" }, items.Select(i => i.Text));
+        Assert.Equal(new[] { null, "https://mail.google.com/mail/#all/1", null }, items.Select(i => i.Email));
+    }
+
+    [Theory]
+    [InlineData("https://mail.google.com/mail/?authuser=shop@example.test#all/thread-f:18|msg-f:18", true)]
+    [InlineData("http://mail.google.com/mail/#all/1", false)]
+    [InlineData("https://mail.google.com.evil.test/mail/", false)]
+    [InlineData("https://mail.google.com@evil.test/mail/", false)]
+    [InlineData("https://evil.test/mail/", false)]
+    [InlineData("javascript:alert(1)", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void Only_gmail_links_reach_the_board(string? link, bool kept) =>
+        Assert.Equal(kept, OwnerDeskService.GmailLink(link) != null);
+
+    [Fact]
+    public void A_rerun_is_going_until_its_brief_arrives_or_it_takes_too_long()
+    {
+        Assert.False(BriefRunner.IsRunning(null, null, Now));
+        Assert.True(BriefRunner.IsRunning(Now.AddMinutes(-3), Now.AddHours(-5), Now));
+        Assert.True(BriefRunner.IsRunning(Now.AddMinutes(-3), null, Now));
+        Assert.False(BriefRunner.IsRunning(Now.AddMinutes(-3), Now.AddMinutes(-1), Now));
+        Assert.False(BriefRunner.IsRunning(Now.AddMinutes(-11), Now.AddHours(-5), Now));
+    }
+
+    [Fact]
     public void The_brief_is_closed_without_the_right_key()
     {
         var key = new string('k', 40);
