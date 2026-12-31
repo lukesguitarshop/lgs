@@ -61,6 +61,12 @@ public class Transaction
     [BsonIgnoreIfNull]
     public string? ReverbOrderNumber { get; set; }
 
+    /// <summary>When the Reverb sale record was attached, so one the admin deletes stays deleted.</summary>
+    [BsonElement("sale_record_at")]
+    [BsonDateTimeOptions(Kind = DateTimeKind.Utc)]
+    [BsonIgnoreIfNull]
+    public DateTime? SaleRecordAt { get; set; }
+
     // === Records for the books ===
     // Kept for taxes and cross-checking only. Nothing here feeds Revenue, Profit or any total.
 

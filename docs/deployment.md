@@ -243,6 +243,11 @@ Admin → Reverb Orders reads the shop's sales live from Reverb. Every five minu
 checks for new sales and settles them like website orders: the guitar comes off the shop, open
 offers on it are declined, and its transaction is filled with the payout.
 
+The transaction also gets the sale price, fees, buyer's state, tracking and, for a label bought
+through Reverb, the shipping cost. Reverb's payout is after that label, so the label is added back
+to the revenue. Labels bought elsewhere (Shippo, Pirate Ship) have to be entered by hand. Once the
+order ships, a PDF of its figures joins the receipts; Reverb's API has no receipt of its own.
+
 The `ReverbApi__ApiKey` token needs the `read_orders` scope, plus `write_orders` to add tracking.
 `ReverbApi__SyncSales=false` makes it read-only; `fly.dev.toml` sets that for the dev site.
 

@@ -8,7 +8,8 @@ namespace GuitarDb.API.Services;
 /// Makes a Reverb sale count on the site the way a website sale does. The guitar comes off
 /// the shop, leaves any cart, its open offers are declined and a hold on it is flagged; its
 /// finance transaction becomes sold via Reverb, with the payout after Reverb's fees as the
-/// revenue, plus tracking. Only blanks are filled there; the admin's figures are kept.
+/// revenue, plus the label, fees, tracking and a PDF record of the sale. Only blanks are
+/// filled there; the admin's figures are kept.
 ///
 /// <see cref="ReverbSalesSyncService"/> runs it every few minutes, and the Reverb Orders tab
 /// runs it for the orders it shows.
@@ -143,10 +144,37 @@ public class ReverbSalesService
         if (txn == null || !Enabled) return txn;
 
         var fill = ReverbSaleRules.Plan(txn, order);
-        if (fill == null || !await _mongoDbService.ApplyReverbSaleAsync(txn, listing.Id!, fill)) return txn;
+        if (fill != null && await _mongoDbService.ApplyReverbSaleAsync(txn, listing.Id!, fill))
+        {
+            _logger.LogInformation("Filled transaction {TransactionId} from Reverb order {OrderNumber}", txn.Id, order.OrderNumber);
+            txn = await _mongoDbService.GetTransactionByIdAsync(txn.Id!);
+        }
 
-        _logger.LogInformation("Filled transaction {TransactionId} from Reverb order {OrderNumber}", txn.Id, order.OrderNumber);
-        return await _mongoDbService.GetTransactionByIdAsync(txn.Id!);
+        if (txn != null && ReverbSaleRules.WantsRecord(txn, order)) await AttachRecordAsync(txn, order);
+        return txn;
+    }
+
+    /// <summary>Puts a PDF of the order's figures with the row's receipts. Once only.</summary>
+    private async Task AttachRecordAsync(Transaction txn, ReverbOrder order)
+    {
+        if (!await _mongoDbService.ClaimSaleRecordAsync(txn.Id!)) return;
+        try
+        {
+            var data = ReverbSaleRecord.Create(order, DateTime.UtcNow);
+            await _mongoDbService.AddReceiptAsync(new TransactionReceipt
+            {
+                OwnerId = txn.Id!,
+                FileName = ReceiptRules.SafeName($"reverb-sale-{order.OrderNumber}.pdf", ".pdf"),
+                ContentType = "application/pdf",
+                Size = data.Length,
+                Data = data
+            });
+        }
+        catch
+        {
+            await _mongoDbService.ReleaseSaleRecordAsync(txn.Id!);
+            throw;
+        }
     }
 
     /// <summary>What an in-person sale does to a listing (InPersonCheckoutService), for one sold on Reverb.</summary>
@@ -229,7 +257,42 @@ public record ReverbSaleFill(
     decimal? Revenue,
     decimal? Profit,
     string? TrackingCarrier,
-    string? TrackingNumber);
+    string? TrackingNumber,
+    decimal? ShippingCost = null,
+    decimal? SalePrice = null,
+    decimal? SaleFees = null,
+    decimal? SalesTaxCollected = null,
+    string? BuyerState = null);
+
+/// <summary>
+/// An order's figures the way the books keep them. Reverb's payout already has a label bought
+/// through Reverb taken out; here the label is a shipping cost instead, so that revenue minus
+/// shipping cost does not count it twice.
+/// </summary>
+public record ReverbSaleMoney(decimal Payout, decimal Revenue, decimal? Label, decimal? SalePrice, decimal? Fees, decimal? SalesTax)
+{
+    /// <summary>Null when the payout is missing or not in dollars.</summary>
+    public static ReverbSaleMoney? Of(ReverbOrder order)
+    {
+        if (Dollars(order.Payout) is not { } payout) return null;
+
+        var label = Dollars(order.LabelFee) is > 0 and var fee ? fee : (decimal?)null;
+        var tax = order.TaxResponsibleParty == "seller" && Dollars(order.Tax) is > 0 and var owed ? owed : (decimal?)null;
+        var price = Dollars(order.AmountProductSubtotal) + (order.Shipping == null ? 0m : Dollars(order.Shipping));
+
+        // The documented payout is after the label. Checked against the order's own figures, in
+        // case one is read before the label comes out of it.
+        var fees = new[] { order.SellingFee, order.CheckoutFee, order.AffirmFee, order.TaxOnFees }.Sum(f => Dollars(f) ?? 0m);
+        var labelIsOut = label != null && (price == null || price + (tax ?? 0m) - fees - payout >= label - 0.01m);
+
+        var revenue = payout + (labelIsOut ? label!.Value : 0m) - (tax ?? 0m);
+        // Everything between the price and the payout, so fees an order does not list still count.
+        var taken = price - revenue;
+        return taken < 0 ? new(payout, revenue, label, null, null, tax) : new(payout, revenue, label, price, taken, tax);
+    }
+
+    public static decimal? Dollars(ReverbMoney? money) => money?.Currency == "USD" ? money.Value : null;
+}
 
 public static class ReverbSaleRules
 {
@@ -286,17 +349,44 @@ public static class ReverbSaleRules
             return null;
         }
 
-        var payout = order.Payout?.Currency == "USD" ? order.Payout.Value : null;
-        var revenue = txn.Revenue == null ? payout : null;
-        decimal? profit = revenue != null && txn.Profit == null
-            ? MongoDbService.ProfitOf(revenue.Value, txn.PurchasePrice, txn.ShippingCost)
-            : null;
+        var money = ReverbSaleMoney.Of(order);
+        // Filled from the payout after the label came out of it, and not looked at since:
+        // saving a row clears NeedsReview.
+        var labelInRevenue = known && txn.NeedsReview && txn.ShippingCost == null
+            && txn.Revenue != null && txn.Revenue == money?.Payout && money.Revenue != money.Payout;
+        var revenue = txn.Revenue == null || labelInRevenue ? money?.Revenue : null;
+        // With another revenue than Reverb's, there is no telling whether the label is in it.
+        var agrees = money != null && (revenue ?? txn.Revenue) == money.Revenue;
+
+        var profitIsOurs = txn.Profit == null || (txn.Revenue != null
+            && Math.Abs(txn.Profit.Value - MongoDbService.ProfitOf(txn.Revenue.Value, txn.PurchasePrice, txn.ShippingCost)) < 0.005m);
+        var shipping = agrees && profitIsOurs && txn.ShippingCost == null ? money!.Label : null;
+        decimal? profit = null;
+        if (profitIsOurs && (revenue ?? shipping) != null)
+        {
+            profit = MongoDbService.ProfitOf((revenue ?? txn.Revenue)!.Value, txn.PurchasePrice, shipping ?? txn.ShippingCost);
+        }
 
         var addTracking = string.IsNullOrEmpty(txn.TrackingNumber) && !string.IsNullOrEmpty(order.ShippingCode);
-        var carrier = addTracking ? order.ShippingProvider : null;
-        var tracking = addTracking ? order.ShippingCode : null;
+        var fill = new ReverbSaleFill(
+            order.OrderNumber, saleDate, revenue, profit,
+            addTracking ? order.ShippingProvider : null,
+            addTracking ? order.ShippingCode : null,
+            shipping,
+            txn.SalePrice == null ? money?.SalePrice : null,
+            txn.SaleFees == null && agrees ? money!.Fees : null,
+            txn.SalesTaxCollected == null ? money?.SalesTax : null,
+            string.IsNullOrEmpty(txn.BuyerState) ? StateOf(order.ShippingAddress) : null);
 
-        if (known && revenue == null && tracking == null) return null;
-        return new ReverbSaleFill(order.OrderNumber, saleDate, revenue, profit, carrier, tracking);
+        return known && fill == new ReverbSaleFill(order.OrderNumber, null, null, null, null, null) ? null : fill;
     }
+
+    /// <summary>The two-letter state of a US address.</summary>
+    public static string? StateOf(ReverbOrderAddress? address) =>
+        address?.CountryCode == "US" && address.Region is { Length: 2 } region ? region.ToUpperInvariant() : null;
+
+    /// <summary>Once it has shipped, so the label is on the record too.</summary>
+    public static bool WantsRecord(Transaction txn, ReverbOrder order) =>
+        Counts(order) && order.Status != "paid" && txn.SaleRecordAt == null
+        && txn.TransactionType == "sold" && txn.ReverbOrderNumber == order.OrderNumber;
 }

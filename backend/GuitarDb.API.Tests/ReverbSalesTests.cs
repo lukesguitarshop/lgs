@@ -156,4 +156,160 @@ public class ReverbSalesTests
 
         Assert.Null(ReverbSaleRules.Plan(ForSale(), order));
     }
+
+    private static ReverbMoney Usd(decimal amount) => new() { AmountCents = (long)(amount * 100), Currency = "USD" };
+
+    // $1,000 plus $60 tax that Reverb sends in; $87.50 in fees; $912.50 before any label.
+    private static ReverbOrder FullOrder(string status = "paid", decimal label = 0m)
+    {
+        var order = Order(status);
+        order.AmountProductSubtotal = Usd(1000m);
+        order.Shipping = Usd(0m);
+        order.Tax = Usd(60m);
+        order.TaxResponsibleParty = "reverb";
+        order.Total = Usd(1060m);
+        order.SellingFee = Usd(50m);
+        order.CheckoutFee = Usd(37.50m);
+        order.LabelFee = Usd(label);
+        order.Payout = Usd(912.50m - label);
+        order.ShippingAddress = new ReverbOrderAddress { CountryCode = "US", Region = "MD" };
+        return order;
+    }
+
+    private static Transaction AfterThePaidFill() => new()
+    {
+        TransactionType = "sold", SoldVia = "Reverb", ReverbOrderNumber = "77", NeedsReview = true,
+        PurchasePrice = 600m, Revenue = 912.50m, Profit = 312.50m, SalePrice = 1000m, SaleFees = 87.50m, BuyerState = "MD"
+    };
+
+    [Fact]
+    public async Task TheDocumentedOrder_AddsUp()
+    {
+        var page = Page.Replace("\"buyer_name\"", """
+            "amount_product_subtotal":{"amount_cents":9500,"currency":"USD"},"shipping":{"amount_cents":800,"currency":"USD"},
+            "amount_tax":{"amount_cents":0,"currency":"USD"},"selling_fee":{"amount_cents":361,"currency":"USD"},
+            "shipping_label_fee":{"amount_cents":1188,"currency":"USD"},"direct_checkout_fee":{"amount_cents":303,"currency":"USD"},
+            "buyer_name"
+            """);
+        var order = (await ClientWith(new RecordingHandler(HttpStatusCode.OK, page)).GetOrdersAsync(false, 1, 25)).Orders!.Single();
+
+        Assert.Equal(new ReverbSaleMoney(84.48m, 96.36m, 11.88m, 103m, 6.64m, null), ReverbSaleMoney.Of(order));
+        Assert.Equal("IL", ReverbSaleRules.StateOf(order.ShippingAddress));
+    }
+
+    [Fact]
+    public void ANewSale_GetsItsTaxRecordsToo()
+    {
+        var fill = ReverbSaleRules.Plan(ForSale(), FullOrder())!;
+
+        Assert.Equal((912.50m, 312.50m), (fill.Revenue, fill.Profit));
+        Assert.Equal((1000m, 87.50m, "MD"), (fill.SalePrice, fill.SaleFees, fill.BuyerState));
+        Assert.Null(fill.ShippingCost); // no label yet, or one from somewhere else
+        Assert.Null(fill.SalesTaxCollected); // Reverb sent it in
+    }
+
+    [Fact]
+    public void ALabelBoughtLater_BecomesTheShippingCost()
+    {
+        var txn = AfterThePaidFill();
+        var fill = ReverbSaleRules.Plan(txn, FullOrder("shipped", 62.10m))!;
+
+        Assert.Equal(62.10m, fill.ShippingCost);
+        Assert.Equal(250.40m, fill.Profit);
+        Assert.Null(fill.Revenue);
+
+        (txn.ShippingCost, txn.Profit) = (fill.ShippingCost, fill.Profit);
+        Assert.Null(ReverbSaleRules.Plan(txn, FullOrder("shipped", 62.10m)));
+    }
+
+    [Fact]
+    public void ALabelBoughtBeforeTheFirstFill_IsNotCountedTwice()
+    {
+        var fill = ReverbSaleRules.Plan(ForSale(), FullOrder("shipped", 62.10m))!;
+
+        Assert.Equal((912.50m, 62.10m, 250.40m, 87.50m), (fill.Revenue, fill.ShippingCost, fill.Profit, fill.SaleFees));
+    }
+
+    [Fact]
+    public void ALabelNotYetTakenFromThePayout_IsNotAddedBack()
+    {
+        var order = FullOrder("shipped", 62.10m);
+        order.Payout = Usd(912.50m);
+
+        var fill = ReverbSaleRules.Plan(ForSale(), order)!;
+
+        Assert.Equal((912.50m, 62.10m, 250.40m), (fill.Revenue, fill.ShippingCost, fill.Profit));
+    }
+
+    [Fact]
+    public void AnEarlierFillWithTheLabelInsideRevenue_IsSplitWithoutChangingProfit()
+    {
+        var txn = AfterThePaidFill();
+        (txn.Revenue, txn.Profit) = (850.40m, 250.40m);
+
+        var fill = ReverbSaleRules.Plan(txn, FullOrder("shipped", 62.10m))!;
+        Assert.Equal((912.50m, 62.10m, 250.40m), (fill.Revenue, fill.ShippingCost, fill.Profit));
+
+        // Once the admin has saved the row, its figures stand.
+        txn.NeedsReview = false;
+        Assert.Null(ReverbSaleRules.Plan(txn, FullOrder("shipped", 62.10m)));
+    }
+
+    [Theory]
+    [InlineData(900, 300, null)]
+    [InlineData(912.50, 200, null)]
+    [InlineData(912.50, 262.50, 50.0)]
+    public void ALabel_LeavesTheAdminsMoneyAlone(double revenue, double profit, double? shipping)
+    {
+        var txn = AfterThePaidFill();
+        txn.NeedsReview = false;
+        (txn.Revenue, txn.Profit, txn.ShippingCost) = ((decimal)revenue, (decimal)profit, (decimal?)shipping);
+
+        Assert.Null(ReverbSaleRules.Plan(txn, FullOrder("shipped", 62.10m)));
+    }
+
+    [Fact]
+    public void TaxTheShopOwes_IsRecordedAndLeftOutOfRevenue()
+    {
+        var order = FullOrder();
+        order.TaxResponsibleParty = "seller";
+        order.Payout = Usd(972.50m);
+
+        var fill = ReverbSaleRules.Plan(ForSale(), order)!;
+
+        Assert.Equal((912.50m, 60m, 87.50m), (fill.Revenue, fill.SalesTaxCollected, fill.SaleFees));
+    }
+
+    [Fact]
+    public void AForeignAddress_HasNoState() =>
+        Assert.Null(ReverbSaleRules.StateOf(new ReverbOrderAddress { CountryCode = "CA", Region = "QC" }));
+
+    [Fact]
+    public void TheSaleRecord_WaitsForShippingAndComesOnce()
+    {
+        var txn = AfterThePaidFill();
+        Assert.False(ReverbSaleRules.WantsRecord(txn, FullOrder()));
+        Assert.True(ReverbSaleRules.WantsRecord(txn, FullOrder("shipped")));
+        Assert.False(ReverbSaleRules.WantsRecord(txn, FullOrder("refunded")));
+
+        txn.SaleRecordAt = DateTime.UtcNow;
+        Assert.False(ReverbSaleRules.WantsRecord(txn, FullOrder("shipped")));
+    }
+
+    [Fact]
+    public void TheSaleRecord_IsAPdfOfTheOrder()
+    {
+        var order = FullOrder("shipped", 62.10m);
+        order.Title = "Ibanez AZ2203N-BK Prestige 2023 (Black) \u2013 W/ Premium Road Runner Case and a title long enough to wrap \u2605";
+        order.BuyerName = "Some Buyer";
+
+        var lines = ReverbSaleRecord.Lines(order, new DateTime(2026, 12, 31, 12, 0, 0, DateTimeKind.Utc));
+        var pdf = ReverbSaleRecord.Create(order, DateTime.UtcNow);
+
+        Assert.Contains(lines, l => l.Contains("Shipping label") && l.Contains("62.10"));
+        Assert.Contains(lines, l => l.Contains("not a document issued by Reverb"));
+        Assert.All(lines, l => Assert.True(l.Length <= 80, l));
+        Assert.Equal("application/pdf", ReceiptRules.TypeOf(pdf)?.ContentType);
+        if (Environment.GetEnvironmentVariable("SALE_RECORD_OUT") is { } path) File.WriteAllBytes(path, pdf);
+    }
 }

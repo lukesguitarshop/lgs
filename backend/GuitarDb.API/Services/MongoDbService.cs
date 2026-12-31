@@ -3876,9 +3876,9 @@ public class MongoDbService
             new ReplaceOptions { IsUpsert = true });
 
     /// <summary>
-    /// Writes a Reverb sale onto its transaction, provided nothing it fills has been filled in
-    /// the meantime. Newly sold or newly paid rows are flagged for the admin,
-    /// who still has the shipping cost to enter. Returns true when it was written.
+    /// Writes a Reverb sale onto its transaction, provided nothing has touched the row since it
+    /// was read. Newly sold or newly paid rows are flagged for the admin, who still has the
+    /// cost to check and any label bought outside Reverb to enter. Returns true when it was written.
     /// </summary>
     public async Task<bool> ApplyReverbSaleAsync(Transaction txn, string listingId, ReverbSaleFill fill)
     {
@@ -3895,18 +3895,25 @@ public class MongoDbService
         if (fill.TrackingNumber != null)
             update = update.Set(t => t.TrackingCarrier, fill.TrackingCarrier).Set(t => t.TrackingNumber, fill.TrackingNumber);
 
-        // Every blank being filled must still be blank, so a figure the admin just saved wins.
-        var filter = Builders<Transaction>.Filter;
-        var unchanged = filter.Eq(t => t.Id, txn.Id)
-            & filter.Eq(t => t.TransactionType, txn.TransactionType)
-            & filter.Eq(t => t.SoldVia, txn.SoldVia);
-        if (fill.Revenue != null) unchanged &= filter.Eq(t => t.Revenue, null);
-        if (fill.Profit != null) unchanged &= filter.Eq(t => t.Profit, null);
-        if (fill.TrackingNumber != null) unchanged &= filter.In(t => t.TrackingNumber, new[] { null, "" });
+        if (fill.ShippingCost != null) update = update.Set(t => t.ShippingCost, fill.ShippingCost);
+        if (fill.SalePrice != null) update = update.Set(t => t.SalePrice, fill.SalePrice);
+        if (fill.SaleFees != null) update = update.Set(t => t.SaleFees, fill.SaleFees);
+        if (fill.SalesTaxCollected != null) update = update.Set(t => t.SalesTaxCollected, fill.SalesTaxCollected);
+        if (fill.BuyerState != null) update = update.Set(t => t.BuyerState, fill.BuyerState);
 
-        var result = await _transactionsCollection.UpdateOneAsync(unchanged, update);
+        var result = await _transactionsCollection.UpdateOneAsync(
+            t => t.Id == txn.Id && t.UpdatedAt == txn.UpdatedAt, update);
         return result.ModifiedCount > 0;
     }
+
+    /// <summary>Marks the sale record as attached. False when it already was.</summary>
+    public async Task<bool> ClaimSaleRecordAsync(string transactionId) =>
+        (await _transactionsCollection.UpdateOneAsync(t => t.Id == transactionId && t.SaleRecordAt == null,
+            Builders<Transaction>.Update.Set(t => t.SaleRecordAt, DateTime.UtcNow))).ModifiedCount > 0;
+
+    public async Task ReleaseSaleRecordAsync(string transactionId) =>
+        await _transactionsCollection.UpdateOneAsync(t => t.Id == transactionId,
+            Builders<Transaction>.Update.Unset(t => t.SaleRecordAt));
 
     /// <summary>
     /// Writes a purchase's details onto its transaction, provided nothing has touched the row

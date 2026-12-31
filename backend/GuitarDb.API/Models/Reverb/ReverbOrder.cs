@@ -50,7 +50,37 @@ public class ReverbOrder
     [JsonPropertyName("amount_product")]
     public ReverbMoney? AmountProduct { get; set; }
 
-    /// <summary>What reaches the shop once Reverb has taken its fees.</summary>
+    [JsonPropertyName("amount_product_subtotal")]
+    public ReverbMoney? AmountProductSubtotal { get; set; }
+
+    /// <summary>What the buyer paid for shipping.</summary>
+    [JsonPropertyName("shipping")]
+    public ReverbMoney? Shipping { get; set; }
+
+    [JsonPropertyName("amount_tax")]
+    public ReverbMoney? Tax { get; set; }
+
+    /// <summary>"reverb" when Reverb sends the tax to the state itself, "seller" when the shop owes it.</summary>
+    [JsonPropertyName("tax_responsible_party")]
+    public string? TaxResponsibleParty { get; set; }
+
+    [JsonPropertyName("selling_fee")]
+    public ReverbMoney? SellingFee { get; set; }
+
+    [JsonPropertyName("direct_checkout_fee")]
+    public ReverbMoney? CheckoutFee { get; set; }
+
+    [JsonPropertyName("affirm_promotion_fee")]
+    public ReverbMoney? AffirmFee { get; set; }
+
+    [JsonPropertyName("tax_on_fees")]
+    public ReverbMoney? TaxOnFees { get; set; }
+
+    /// <summary>What a label bought through Reverb cost the shop. Zero when it was bought elsewhere.</summary>
+    [JsonPropertyName("shipping_label_fee")]
+    public ReverbMoney? LabelFee { get; set; }
+
+    /// <summary>What reaches the shop once Reverb has taken its fees and any label.</summary>
     [JsonPropertyName("direct_checkout_payout")]
     public ReverbMoney? Payout { get; set; }
 
