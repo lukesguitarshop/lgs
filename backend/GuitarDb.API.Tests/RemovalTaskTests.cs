@@ -76,113 +76,178 @@ public class RemovalTaskTests
     public void Cases_and_supplies_get_no_task(string title, int dollars, bool skipped) =>
         Assert.Equal(skipped ? 0 : 1, RemovalTaskRules.FromReverb([Sale(title, cents: dollars * 100)], Start).Count());
 
-    // ---- The books ----
+    // ---- The website ----
 
-    private static readonly MyListing Listing = new() { Id = ObjectId.GenerateNewId().ToString(), ListingTitle = Guitar, Price = 1299m };
-
-    private static Transaction Sold(string? via, DateTime? date = null) => new()
+    private static MyListing Listed(string title = Guitar, bool disabled = false, DateTime? at = null, string? seller = null) => new()
     {
-        Id = "65f000000000000000000001", ListingId = Listing.Id, GuitarName = Guitar, TransactionType = "sold",
-        SoldVia = via, Date = date ?? ShopCalendar.DayOf(Later), SoldRecordedAt = Later
+        Id = ObjectId.GenerateNewId(at ?? Start.AddDays(-30)).ToString(), ListingTitle = title, Price = 1299m, Disabled = disabled, SellerId = seller
     };
 
-    private static List<TaskSeed> FromBooks(Transaction row, params OwnerTask[] brief) =>
-        RemovalTaskRules.FromBooks([row], [Listing], brief, Start).ToList();
+    private static readonly MyListing Listing = Listed();
 
-    [Theory]
-    [InlineData("lukesguitarshop.com", "Reverb, Sweetwater Gear Exchange, eBay and Facebook")]
-    [InlineData("Gear Exchange", "Reverb, the website, eBay and Facebook")]
-    [InlineData("eBay", "Reverb, the website, Sweetwater Gear Exchange and Facebook")]
-    [InlineData("Facebook", "Reverb, the website, Sweetwater Gear Exchange and eBay")]
-    [InlineData("Cash", "Reverb, the website, Sweetwater Gear Exchange, eBay and Facebook")] // where it sold is not known
-    [InlineData(null, "Reverb, the website, Sweetwater Gear Exchange, eBay and Facebook")]
-    public void Any_other_sale_comes_off_everywhere_it_did_not_sell(string? via, string places)
+    private static Transaction Row(MyListing listing, string type = "sold", string? via = null, DateTime? date = null, DateTime? siteSaleAt = null) => new()
     {
-        var seed = Assert.Single(FromBooks(Sold(via)));
-        Assert.Equal($"Remove {Guitar} from {places}", seed.Title);
+        Id = "65f000000000000000000001", ListingId = listing.Id, GuitarName = listing.ListingTitle, TransactionType = type,
+        SoldVia = via, Date = date ?? ShopCalendar.DayOf(Later), SiteSaleAt = siteSaleAt
+    };
+
+    private static Transaction SiteSale() => Row(Listing, via: "lukesguitarshop.com", siteSaleAt: Later);
+
+    private static List<TaskSeed> FromWebsite(Transaction row, MyListing? listing = null) =>
+        RemovalTaskRules.FromWebsite([row], [listing ?? Listing], Start).ToList();
+
+    [Fact]
+    public void A_website_sale_comes_off_all_four()
+    {
+        var seed = Assert.Single(FromWebsite(SiteSale()));
+        Assert.Equal($"Remove {Guitar} from Reverb, Sweetwater Gear Exchange, eBay and Facebook", seed.Title);
         Assert.Equal("2027-01-02", seed.DueDate);
         Assert.True(seed.ToTask().Urgent);
     }
 
     [Theory]
-    [InlineData("Reverb")] // its order makes the task
-    [InlineData("Insurance")]
-    [InlineData("Restocking Fee")]
-    public void Rows_that_are_not_a_sale_to_act_on_get_none(string via) => Assert.Empty(FromBooks(Sold(via)));
+    [InlineData("Gear Exchange")]
+    [InlineData("eBay")]
+    [InlineData("Facebook")]
+    [InlineData("Cash")]
+    [InlineData("Reverb")]
+    [InlineData("lukesguitarshop.com")]
+    [InlineData(null)]
+    public void A_guitar_the_owner_marks_sold_by_hand_gets_none(string? via) =>
+        Assert.Empty(FromWebsite(Row(Listing, via: via)));
 
     [Fact]
-    public void Old_sales_get_none()
+    public void Old_website_sales_and_guest_sellers_get_none()
     {
-        var before = Sold("eBay");
-        before.SoldRecordedAt = null; // sold before the stamp existed, whatever is edited now
-        Assert.Empty(FromBooks(before));
+        var before = SiteSale();
+        before.SiteSaleAt = Start.AddMinutes(-1);
+        Assert.Empty(FromWebsite(before));
 
-        // An old sale typed in today.
-        Assert.Empty(FromBooks(Sold("eBay", date: new DateTime(2026, 12, 30, 0, 0, 0, DateTimeKind.Utc))));
+        var guests = Listed(seller: "65f000000000000000000009");
+        Assert.Empty(FromWebsite(Row(guests, via: "lukesguitarshop.com", siteSaleAt: Later), guests));
     }
 
     [Fact]
-    public void Only_the_shops_own_listed_guitars_count()
+    public void Editing_a_website_sale_is_not_a_new_sale_but_another_sale_is()
     {
-        Assert.Empty(RemovalTaskRules.FromBooks([Sold("eBay")], [], [], Start));
-        var guests = new MyListing { Id = Listing.Id, ListingTitle = Guitar, Price = 1299m, SellerId = "65f000000000000000000009" };
-        Assert.Empty(RemovalTaskRules.FromBooks([Sold("lukesguitarshop.com")], [guests], [], Start));
-    }
-
-    [Fact]
-    public void A_row_typed_in_by_hand_is_matched_to_its_listing_by_name()
-    {
-        var row = Sold("eBay");
-        row.ListingId = null;
-        Assert.Single(FromBooks(row));
-        row.GuitarName = "Something never listed";
-        Assert.Empty(FromBooks(row));
-    }
-
-    [Fact]
-    public void Becoming_sold_is_stamped_once_and_editing_the_row_is_not_a_new_sale()
-    {
-        var row = Sold("eBay");
-        row.SoldRecordedAt = null;
-        row.TransactionType = "for_sale";
-        row.ChangeType("sold", Later);
-        var key = Assert.Single(FromBooks(row)).Key;
-
-        row.ChangeType("sold", Later.AddDays(3));
+        var row = SiteSale();
+        var key = Assert.Single(FromWebsite(row)).Key;
         row.Date = row.Date.AddDays(1);
-        row.SoldVia = "Gear Exchange";
-        Assert.Equal(key, Assert.Single(FromBooks(row)).Key);
+        row.Revenue = 900m;
+        Assert.Equal(key, Assert.Single(FromWebsite(row)).Key);
 
-        // Sent back, listed again and sold again.
-        row.ChangeType("for_sale", Later.AddDays(5));
-        Assert.Empty(FromBooks(row));
-        row.ChangeType("sold", Later.AddDays(9));
-        Assert.NotEqual(key, Assert.Single(FromBooks(row)).Key);
+        row.SiteSaleAt = Later.AddDays(9);
+        Assert.NotEqual(key, Assert.Single(FromWebsite(row)).Key);
+    }
+
+    // ---- Emails ----
+
+    private const string Link = "https://mail.google.com/mail/?authuser=shop@example.test#all/thread-f:18|msg-f:18";
+    private static readonly BriefSale Email = new("Gear Exchange", "471117", Guitar, Later, 1275m, Link);
+
+    private static ShopSale Emailed(string title = Guitar, string source = "Gear Exchange") =>
+        EmailedSaleRules.Read(Email with { Title = title, Source = source }, Later.AddHours(1))!;
+
+    private static ShopSale Matched(ShopSale sale, params MyListing[] listings)
+    {
+        var (result, listing) = EmailedSaleRules.Match(sale, listings, listings.Select(l => Row(l, "for_sale")).ToList());
+        sale.Result = result;
+        sale.ListingId = listing?.Id;
+        return sale;
     }
 
     [Fact]
-    public void A_sale_the_brief_already_made_the_task_for_gets_no_second_one()
+    public void An_emailed_sale_needs_everything_and_a_real_email()
     {
-        OwnerTask Brief(string title, DateTime created, string key = "brief:delist-x") =>
-            new() { Key = key, Title = title, CreatedAt = created, Status = OwnerTaskStatus.Done, Source = OwnerTaskSource.Brief };
-        const string title = "Remove Ibanez RGR762AHBFWK from Reverb, eBay and Facebook";
-
-        Assert.Empty(FromBooks(Sold("Gear Exchange"), Brief(title, Later)));
-        // Typed in, and dated, three days after the email.
-        Assert.Empty(FromBooks(Sold("Gear Exchange"), Brief(title, Later.AddDays(-3))));
-
-        Assert.Single(FromBooks(Sold("Gear Exchange"), Brief("Remove Ibanez AZ2203N-BK from eBay and Facebook", Later)));
-        Assert.Single(FromBooks(Sold("Gear Exchange"), Brief("Ship Ibanez RGR762AHBFWK", Later, "brief:ship-gx-1")));
-        Assert.Single(FromBooks(Sold("Gear Exchange"), Brief(title, Later.AddDays(-60)))); // an earlier one like it
-        Assert.Single(FromBooks(Sold("lukesguitarshop.com"), Brief(title, Later)));
+        var now = Later.AddHours(1);
+        Assert.Equal("gear-exchange:471117", EmailedSaleRules.Read(Email, now)!.Key);
+        Assert.Null(EmailedSaleRules.Read(Email with { Email = null }, now));
+        Assert.Null(EmailedSaleRules.Read(Email with { Email = "https://evil.test/mail/" }, now));
+        Assert.Null(EmailedSaleRules.Read(Email with { Reference = null }, now));
+        Assert.Null(EmailedSaleRules.Read(Email with { Title = " " }, now));
+        Assert.Null(EmailedSaleRules.Read(Email with { SoldAt = null }, now));
+        Assert.Null(EmailedSaleRules.Read(Email with { SoldAt = now.AddHours(1) }, now));
+        Assert.Null(EmailedSaleRules.Read(Email with { Source = "Reverb" }, now)); // comes from Reverb itself
     }
+
+    [Theory]
+    [InlineData("Gear Exchange", "Reverb, eBay and Facebook")]
+    [InlineData("eBay", "Reverb, Sweetwater Gear Exchange and Facebook")]
+    [InlineData("Facebook", "Reverb, Sweetwater Gear Exchange and eBay")]
+    public void An_emailed_sale_of_one_clear_guitar_is_marked_and_comes_off_the_rest(string source, string places)
+    {
+        var sale = Matched(Emailed(source: source), Listing, Listed("Gibson SG Standard Dark 2021"));
+
+        Assert.Equal((ShopSaleResult.Marked, Listing.Id), (sale.Result, sale.ListingId));
+        Assert.Equal($"Remove {Guitar} from {places}", RemovalTaskRules.FromEmail(sale)!.Title);
+    }
+
+    [Fact]
+    public void One_the_owner_already_disabled_gets_no_task()
+    {
+        // Disabled, and not written up yet.
+        var sale = Matched(Emailed(), Listed(disabled: true));
+        Assert.Equal(ShopSaleResult.ByHand, sale.Result);
+        Assert.Null(RemovalTaskRules.FromEmail(sale));
+
+        // Written up in Finances.
+        var sold = Listed(disabled: true);
+        Assert.Equal(ShopSaleResult.ByHand, EmailedSaleRules.Match(Emailed(), [sold], [Row(sold, via: "Gear Exchange")]).Result);
+    }
+
+    [Fact]
+    public void An_unclear_sale_marks_nothing_and_asks_the_owner()
+    {
+        void Asks(string title, params MyListing[] listings)
+        {
+            var sale = Matched(Emailed(title), listings);
+            Assert.Equal((ShopSaleResult.Unclear, null), (sale.Result, sale.ListingId));
+            Assert.StartsWith($"Disable {title}: it sold on Sweetwater Gear Exchange", RemovalTaskRules.FromEmail(sale)!.Title);
+        }
+
+        Asks(Guitar);
+        Asks(Guitar, Listed("Ibanez AZ2203N-BK Prestige - Black"));
+        Asks(Guitar, Listed(), Listed()); // two alike
+        Asks(Guitar, Listed(), Listed(disabled: true)); // the owner may have pulled the one that sold
+        Asks(Guitar, Listed(at: Later.AddHours(1))); // listed after the sale
+        Asks(Guitar, Listed(seller: "65f000000000000000000009"));
+    }
+
+    [Theory]
+    [InlineData("Reverb")]
+    [InlineData("lukesguitarshop.com")]
+    public void A_guitar_that_already_sold_elsewhere_is_not_passed_over(string via)
+    {
+        var sold = Listed(disabled: true);
+        Assert.Equal(ShopSaleResult.Unclear, EmailedSaleRules.Match(Emailed(), [sold], [Row(sold, via: via)]).Result);
+    }
+
+    [Fact]
+    public void One_like_it_that_sold_long_ago_does_not_get_in_the_way()
+    {
+        var old = Listed(disabled: true);
+        var live = Listed();
+        var (result, listing) = EmailedSaleRules.Match(Emailed(), [old, live], [Row(old, via: "Cash", date: Later.AddDays(-90)), Row(live, "for_sale")]);
+        Assert.Equal((ShopSaleResult.Marked, live.Id), (result, listing?.Id));
+    }
+
+    [Fact]
+    public void The_very_same_title_settles_it_between_two_alike()
+    {
+        var other = Listed("Ibanez RGR762AHBFWK Prestige - Weathered Black with Upgraded Pickups");
+        Assert.Equal(Listing.Id, Matched(Emailed(), other, Listing).ListingId);
+    }
+
+    [Fact]
+    public void An_emailed_case_gets_no_task() =>
+        Assert.Null(RemovalTaskRules.FromEmail(Matched(Emailed("SKB 1SKB-66 Deluxe Guitar Case"), Listed("SKB 1SKB-66 Deluxe Guitar Case"))));
 
     // ---- On the board ----
 
     [Fact]
     public void Syncing_again_adds_nothing_and_brings_nothing_back()
     {
-        var seeds = FromBooks(Sold("eBay"));
+        var seeds = FromWebsite(SiteSale());
         foreach (var (status, dismissed) in new[] { (OwnerTaskStatus.Todo, false), (OwnerTaskStatus.Done, false), (OwnerTaskStatus.Todo, true) })
         {
             var saved = seeds[0].ToTask();

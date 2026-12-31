@@ -162,7 +162,7 @@ public class ReverbSalesService
     {
         if (Enabled && ReverbSaleRules.Counts(order) && !await _mongoDbService.IsReverbSaleHandledAsync(order.OrderNumber))
         {
-            await TakeOffShopAsync(order, listing);
+            await TakeOffShopAsync(listing, "Reverb", order.OrderNumber);
             // Last, so a run that dies halfway is picked up again. Once only, so a guitar
             // the admin puts back on sale after a return stays on sale.
             await _mongoDbService.MarkReverbSaleHandledAsync(order.OrderNumber, listing.Id!);
@@ -205,8 +205,8 @@ public class ReverbSalesService
         }
     }
 
-    /// <summary>What an in-person sale does to a listing (InPersonCheckoutService), for one sold on Reverb.</summary>
-    private async Task TakeOffShopAsync(ReverbOrder order, MyListing listing)
+    /// <summary>What an in-person sale does to a listing (InPersonCheckoutService), for one sold on a marketplace.</summary>
+    public async Task TakeOffShopAsync(MyListing listing, string platform, string orderNumber)
     {
         var listingIds = new List<string> { listing.Id! };
         await _mongoDbService.DisableListingsByIdsAsync(listingIds);
@@ -218,8 +218,8 @@ public class ReverbSalesService
         {
             await _mongoDbService.FlagReservationForReviewAsync(
                 reservation.Id,
-                $"Sold on Reverb (order {order.OrderNumber}) while this hold was active. " +
-                "Confirm the Reverb buyer was the holder, or release the hold.");
+                $"Sold on {platform} (order {orderNumber}) while this hold was active. " +
+                $"Confirm the {platform} buyer was the holder, or release the hold.");
         }
 
         foreach (var offer in await _mongoDbService.RejectAllOffersOnListingsAsync(listingIds))
@@ -232,7 +232,7 @@ public class ReverbSalesService
                 await TellBuyerAsync(conversation.ActiveOfferBy, listing, conversation.ActiveOfferAmount.Value);
         }
 
-        _logger.LogInformation("Took listing {ListingId} off the shop: sold in Reverb order {OrderNumber}", listing.Id, order.OrderNumber);
+        _logger.LogInformation("Took listing {ListingId} off the shop: sold in {Platform} order {OrderNumber}", listing.Id, platform, orderNumber);
     }
 
     private async Task TellBuyerAsync(string buyerId, MyListing listing, decimal offered)

@@ -49,10 +49,16 @@ public record BriefReportSection(string? Title, List<BriefItem>? Items);
 /// <param name="Listing">The id of the shop listing.</param>
 public record BriefDone(string? Id, string? Why, string? Email = null, string? Listing = null);
 
+/// <summary>A sale Claude read in a marketplace's email.</summary>
+/// <param name="Reference">The order number, which tells two sales apart.</param>
+/// <param name="Email">The email's Gmail link. Without it nothing is marked sold.</param>
+public record BriefSale(string? Source, string? Reference, string? Title, DateTime? SoldAt = null, decimal? Price = null, string? Email = null);
+
 /// <param name="Finish">Keys of the brief's own tasks that turned out to be done.</param>
 /// <param name="Done">The owner's own tasks that turned out to be done.</param>
 public record BriefReport(string? Headline, List<BriefReportSection>? Sections, List<BriefPurchase>? Purchases,
-    List<BriefTask>? Tasks, List<string>? Finish, List<BriefDone>? Done = null);
+    List<BriefTask>? Tasks, List<string>? Finish, List<BriefDone>? Done = null,
+    List<BriefSale>? Sales = null);
 
 /// <summary>
 /// Keeps the owner's task board in step with the shop, and trades with the daily brief:
@@ -152,8 +158,7 @@ public class OwnerDeskService
                 .Concat(OwnerTaskRules.FromReverb(toShip))
                 .Concat(OwnerTaskRules.FromTradeIns(tradeIns))
                 .Concat(OwnerTaskRules.FromHolds(holds, GuitarOn))
-                .Concat(RemovalTaskRules.FromBooks(books, listings,
-                    await _store.GetAutomaticTasksAsync(OwnerTaskSource.Brief), await _store.GetRemovalStartAsync()))
+                .Concat(RemovalTaskRules.FromWebsite(books, listings, await _store.GetRemovalStartAsync()))
                 .ToList();
 
             await _store.HideOldStepCardsAsync();
@@ -328,6 +333,8 @@ public class OwnerDeskService
         await SyncAsync(cancellationToken);
         foreach (var (key, email) in purchaseEmails) await _store.LinkTaskEmailAsync(OwnerTaskRules.ListKey(key), email);
 
+        var sales = await RecordSalesAsync(report.Sales ?? new(), now, cancellationToken);
+
         var shopKeys = (await _store.GetAutomaticTasksAsync(OwnerTaskSource.Shop)).Select(t => t.Key!)
             .Concat((await _store.GetPurchasesAsync(now - FollowPurchasesFor)).Select(p => p.Key)).ToList();
         var added = 0;
@@ -365,7 +372,75 @@ public class OwnerDeskService
         };
         await _store.SaveBriefAsync(brief);
         await _alerts.RaiseAsync(OwnerAlertType.Brief, $"brief:{brief.Day}", "Your daily brief is ready", brief.Headline, "/admin/tasks");
-        return new { brief.Day, purchases, added, finished, ticked };
+        return new { brief.Day, purchases, added, finished, ticked, sales };
+    }
+
+    /// <summary>
+    /// Marks guitars sold from the marketplaces' emails: off the site, sold in the books, and a task
+    /// to remove them from the other platforms. Returns what came of each, for Claude to report.
+    /// </summary>
+    private async Task<List<object>> RecordSalesAsync(List<BriefSale> found, DateTime now, CancellationToken cancellationToken)
+    {
+        var results = new List<object>();
+        if (found.Count == 0) return results;
+        // Two runs of the brief must not both act on one email.
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            var start = await _store.GetRemovalStartAsync();
+            foreach (var item in found.Take(MaxItems))
+            {
+                var result = "not_usable";
+                try
+                {
+                    if (EmailedSaleRules.Read(item, now) is { } sale)
+                        result = sale.SoldAt < start ? "too_old" : await _store.HasSaleAsync(sale.Key) ? "already_recorded" : await RecordSaleAsync(sale);
+                }
+                catch (Exception ex)
+                {
+                    // The rest of the brief still counts. The next run sends the sale again.
+                    _logger.LogError(ex, "Could not record a sale from an email");
+                    result = "failed";
+                }
+                results.Add(new { item.Source, item.Reference, item.Title, result });
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+        return results;
+    }
+
+    private async Task<string> RecordSaleAsync(ShopSale sale)
+    {
+        // Read afresh, so the sale before this one counts.
+        var (result, listing) = EmailedSaleRules.Match(sale,
+            await _mongoDbService.GetAllListingCardsForAdminAsync(), await _mongoDbService.GetTransactionsAsync());
+        sale.Result = result;
+        sale.ListingId = listing?.Id;
+
+        // The task goes first and the record last, so a run that dies halfway is picked up again.
+        if (RemovalTaskRules.FromEmail(sale) is { } seed)
+        {
+            var task = seed.ToTask();
+            task.Email = sale.Email;
+            await _store.AddTaskAsync(task);
+        }
+        if (listing != null)
+        {
+            // A row the owner has already written up keeps its figures.
+            if ((await _mongoDbService.GetTransactionByListingIdAsync(listing.Id!, listing.ListingTitle))?.TransactionType != "sold")
+                await _mongoDbService.MarkListingsSoldInTransactionsAsync(new[] { listing.Id! }, sale.SoldAt, sale.Source, sale.Price);
+            await _reverbSales.TakeOffShopAsync(listing, sale.Source, sale.Reference);
+        }
+        await _store.SaveSaleAsync(sale);
+        if (result != ShopSaleResult.ByHand)
+        {
+            await _alerts.RaiseAsync(OwnerAlertType.Order, sale.Key,
+                $"Sold on {sale.Source}" + (sale.Price is { } price ? $": ${price:N0}" : ""), sale.Title, "/admin/tasks");
+        }
+        return result;
     }
 
     private async Task<bool> FinishOwnTaskAsync(BriefDone done)

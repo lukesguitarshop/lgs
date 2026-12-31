@@ -38,22 +38,29 @@ The owner's desk has these parts, all under `/admin`:
 
 ## Taking a sold guitar off the other platforms
 
-`RemovalTaskRules` adds one urgent task per sale, due the day of the sale. It only adds the task: no
-listing is changed. Only the owner ticks it off, since nothing shows when an eBay or Facebook listing is down.
+`RemovalTaskRules` adds one urgent task per sale the shop records by itself, due the day of the sale. No
+marketplace listing is changed; the site's own is already down. Only the owner ticks the task off, since
+nothing shows when an eBay or Facebook listing is gone.
 
 | Sale | Seen | Key |
 |---|---|---|
 | Reverb | `ReverbSalesService`, every 5 minutes, from the order | `delist:reverb:<order number>` |
-| Website, in person, or a hold turned into a sale | next board sync (10 minutes) | `delist:books:<transaction>:<day recorded>` |
-| Any other row marked sold in Finances (Gear Exchange, eBay, Facebook, Cash...) | next board sync, once it is typed in | same |
+| Website, in person, or a hold turned into a sale | next board sync (10 minutes) | `delist:website:<transaction>:<day recorded>` |
+| Gear Exchange, eBay or Facebook, from an email the brief read | when the brief runs | `delist:gear-exchange:<order number>` |
+| A guitar the owner disables or marks sold in Finances | never: disabling opens every marketplace | none |
 
-- Nothing is added for sales from before the feature first ran (`owner_desk_state`, `removal_tasks`), for
-  rows brought in by CSV, trades, "Insurance" or "Restocking Fee", a guest seller's guitar, a guitar never
-  listed on the site (Reverb sales excepted), or a title that plainly names a case or a supply.
-- `sold_recorded_at` on a transaction is set when it becomes sold, and not by later edits.
-- The brief's own version of this task must have a key that starts with `delist-`. That marks it urgent,
-  keeps the "Ship ..." task with the same order number from blocking it, and stops a second one when the
-  sale is typed into Finances (matched by guitar name).
+- An emailed sale comes in the brief's `sales`. `EmailedSaleRules` looks for the one live guitar it can be. If there
+  is one, it is marked sold in Finances (platform, day and price, flagged "action needed") and taken off the
+  site as a Reverb sale is: open offers are declined and an active hold is flagged.
+- If the owner had already disabled it, nothing happens. If no guitar or several fit, or the only match already
+  sold on Reverb or the website, nothing is marked and the task is "Disable ...: it sold on ...".
+- Each emailed sale is kept in `shop_sales` by order number, so the same email read again does nothing. One that
+  failed is not kept, so sending it again retries it.
+- Nothing is added for sales from before the feature first ran (`owner_desk_state`, `removal_tasks`), a guest
+  seller's guitar, or a title that plainly names a case or a supply.
+- `site_sale_at` on a transaction is set when the site records a website sale, never by the owner's edits.
+- A task the brief makes with a key that starts with `delist-` also counts as a removal: it is urgent, and a
+  "Ship ..." task with the same order number does not block it.
 
 ## Settings
 
@@ -96,9 +103,11 @@ Both are `POST` with the header `X-Brief-Key`.
 - `/api/brief/start`: brings the board up to date and returns the state of the shop.
 - `/api/brief/publish`: takes `headline`, `sections[{title, items[{text, email}]}]`,
   `purchases[{source, reference, title, boughtAt, total, carrier, tracking, arrived, cancelled, email}]`,
-  `tasks[{key, title, notes, dueDate, reference, email}]`, `finish[key]` and `done[{id, why, email, listing}]`. Task keys are put under
+  `tasks[{key, title, notes, dueDate, reference, email}]`, `finish[key]`, `done[{id, why, email, listing}]` and
+  `sales[{source, reference, title, soldAt, price, email}]`. Task keys are put under
   `brief:`, so `finish` reaches only the brief's own tasks. `done` ticks off
-  the owner's own.
+  the owner's own. The answer gives a `result` for each sale: `marked`, `by_hand`, `unclear`,
+  `already_recorded`, `too_old`, `not_usable` (something is missing) or `failed`.
 
 ## The scheduled task's prompt
 
@@ -124,7 +133,9 @@ STEP 2. READ THE INBOX
 Use the Gmail connector for lukesguitarshop@gmail.com. Search everything since "since" (at most 7 days back), in every category including Updates and Promotions, read or unread, and page through all results. Open an email when its subject and preview do not give the guitar, order number, price or date you need.
 
 Purchases (Luke bought it): Reverb, Sweetwater, Gear Exchange (gearexchange@used-gear.sweetwater.com), eBay, PayPal, Guitar Center, Facebook and others. Record each guitar, amp or piece of gear for resale, with the order number exactly as written. Leave out boxes, tools, strings and other supplies. An email that it shipped or was delivered is an update to the same purchase: send the same source and reference, with tracking or arrived=true. If a "delivered" email has no order number, match it to a guitar in "purchases" and use that one's reference; if none clearly matches, make it a task instead.
-Sales: Reverb and website sales already reach the board by themselves, so add no tasks for them. For a Gear Exchange or eBay sale, add a task "Ship <guitar>" with the order number as reference, and a second task "Record the <guitar> sale in Finances". Finish them when an email shows the parcel shipped, or was delivered.
+Sales: Reverb and website sales already reach the board by themselves, so add no tasks for them. For a Gear Exchange, eBay or Facebook sale, do two things:
+- Put it in "sales". The shop then marks the guitar sold, takes it off the website and adds the task to remove it from the other places, so never add a task to remove a guitar or to record a sale in Finances. Send it only when an email from the marketplace itself says the item sold, such as Gear Exchange's "Congrats, you sold an item!". An accepted offer, a pending order or a message is not a sale yet. Copy the guitar's full name from the email. "price" is what it sold for and "soldAt" is when the email came. The order number on Gear Exchange is the number at the end of the "Ship Your Gear" link (.../listings/sold/471117), not the listing number. If you cannot find an order number, leave it out of "sales" and add a task "Mark <guitar> sold" instead.
+- Add a task "Ship <guitar>" with the order number as reference. Finish it when an email shows the parcel shipped, or was delivered.
 Other tasks: anything that needs Luke to act. Examples: the State of Ohio, the IRS or EIN, the vendor's license, tax, insurance claims, UPS or FedEx problems, refunds and disputes, bills, account problems, a customer question written straight to the shop's email. An email Luke sent from lukesguitarshop@gmail.com to that same address is a note to self, so make it a task.
 Never a task: answering an offer on Reverb or anywhere else, replying to a Reverb message (mention unread ones under "Waiting on you" instead), watching or waiting for something, promotions, newsletters, sign-in codes, offers that expired or were declined, and anything already handled in the thread.
 
@@ -149,7 +160,7 @@ If an email is about an open task whose key starts with "brief:" and whose email
 
 STEP 3. WRITE THE BRIEF
 Plain, short words. The headline is one sentence with the most important thing today. Use only sections that have something in them, in this order, at most 6 items each and one line per item:
-- "Do first": at most 3 things, taken from the open tasks: late ones, then parcels to ship, then paperwork with a deadline.
+- "Do first": at most 3 things, taken from the open tasks: late ones, then "Remove ..." and "Disable ..." tasks, then parcels to ship, then paperwork with a deadline.
 - "Marked done": each of Luke's own tasks you ticked off, and what showed it.
 - "Sold": sales since the last brief, with the price.
 - "Coming in": guitars bought, on their way, or arrived and not listed.
@@ -164,11 +175,12 @@ curl -sS -m 90 -w '\nHTTP %{http_code}\n' -X POST -H "X-Brief-Key: $LGS_BRIEF_KE
  "purchases":[{"source":"Reverb|Sweetwater|Gear Exchange|eBay|PayPal|Guitar Center|Facebook|Other","reference":"order number","title":"make, model, year, finish","boughtAt":"2026-12-28T15:00:00Z","total":0.00,"carrier":null,"tracking":null,"arrived":false,"cancelled":false,"email":"viewUrl or null"}],
  "tasks":[{"key":"","title":"","notes":"","dueDate":"yyyy-MM-dd or null","reference":"order number or null","email":"viewUrl or null"}],
  "finish":["brief:key"],
+ "sales":[{"source":"Gear Exchange|eBay|Facebook","reference":"order number","title":"the guitar's full name from the email","soldAt":"2026-12-28T15:00:00Z","price":0.00,"email":"viewUrl"}],
  "done":[{"id":"the task's id","why":"","email":"viewUrl or null","listing":"id from listed, or null"}]}
 "total" is everything Luke paid, shipping and tax included, or null. Task titles start with a verb. Notes say which email it came from (sender and date), with no customer phone numbers, street addresses or card details.
-If it is not HTTP 200, fix the JSON and try once more.
+If it is not HTTP 200, fix the JSON and try once more. The answer gives a "result" for each sale. For "not_usable" or "failed", correct that sale if something is missing and send the whole JSON once more.
 
-Finish by printing the brief, then one line: tasks added, tasks finished, Luke's own tasks ticked off, purchases recorded.
+Finish by printing the brief, then one line: tasks added, tasks finished, Luke's own tasks ticked off, purchases recorded, and each sale with its result.
 
 IF THE SHOP CANNOT BE REACHED
 Say so in the first line, with the HTTP code or error. Then print the brief from email alone, followed by the purchases and tasks you would have added.

@@ -3740,9 +3740,12 @@ public class MongoDbService
     /// for_sale -> sold, sets the sale date and platform, and flags it for the
     /// admin to finish payout details. Creates a transaction if none is linked.
     /// </summary>
-    public async Task MarkListingsSoldInTransactionsAsync(IEnumerable<string> listingIds, DateTime saleDate)
+    /// <param name="soldVia">Where it sold, when a marketplace's email rather than the site says so.</param>
+    public async Task MarkListingsSoldInTransactionsAsync(IEnumerable<string> listingIds, DateTime saleDate,
+        string soldVia = RemovalTaskRules.Website, decimal? salePrice = null)
     {
         saleDate = ShopCalendar.DayOf(saleDate);
+        DateTime? siteSaleAt = soldVia == RemovalTaskRules.Website ? DateTime.UtcNow : null;
         foreach (var listingId in listingIds)
         {
             var listing = await GetMyListingByIdAsync(listingId);
@@ -3754,13 +3757,14 @@ public class MongoDbService
                     .Set(t => t.ListingId, listingId)
                     .Set(t => t.TransactionType, "sold")
                     .Set(t => t.Date, saleDate)
-                    .Set(t => t.SoldVia, "lukesguitarshop.com")
+                    .Set(t => t.SoldVia, soldVia)
                     .Set(t => t.NeedsReview, true)
                     .Set(t => t.UpdatedAt, DateTime.UtcNow);
                 // Recording one sale twice is not a second sale, but another day's is, even
                 // when the row was never put back to for_sale in between.
-                if (txn.TransactionType != "sold" || txn.Date != saleDate)
-                    update = update.Set(t => t.SoldRecordedAt, DateTime.UtcNow);
+                if (siteSaleAt != null && (txn.TransactionType != "sold" || txn.Date != saleDate))
+                    update = update.Set(t => t.SiteSaleAt, siteSaleAt);
+                if (salePrice != null && txn.SalePrice == null) update = update.Set(t => t.SalePrice, salePrice);
                 await _transactionsCollection.UpdateOneAsync(t => t.Id == txn.Id, update);
             }
             else
@@ -3772,8 +3776,9 @@ public class MongoDbService
                     ListingId = listingId,
                     PurchasePrice = listing?.Price,
                     TransactionType = "sold",
-                    SoldVia = "lukesguitarshop.com",
-                    SoldRecordedAt = DateTime.UtcNow,
+                    SoldVia = soldVia,
+                    SiteSaleAt = siteSaleAt,
+                    SalePrice = salePrice,
                     NeedsReview = true,
                     CreatedAt = DateTime.UtcNow,
                     UpdatedAt = DateTime.UtcNow

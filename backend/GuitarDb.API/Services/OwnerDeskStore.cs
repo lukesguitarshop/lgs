@@ -15,6 +15,7 @@ public class OwnerDeskStore
     private readonly IMongoCollection<OwnerTask> _tasks;
     private readonly IMongoCollection<DailyBrief> _briefs;
     private readonly IMongoCollection<ShopPurchase> _purchases;
+    private readonly IMongoCollection<ShopSale> _sales;
     private readonly IMongoCollection<BsonDocument> _state;
     private readonly Lazy<Task> _indexes;
 
@@ -27,6 +28,7 @@ public class OwnerDeskStore
         _tasks = database.GetCollection<OwnerTask>("owner_tasks");
         _briefs = database.GetCollection<DailyBrief>("daily_briefs");
         _purchases = database.GetCollection<ShopPurchase>("shop_purchases");
+        _sales = database.GetCollection<ShopSale>("shop_sales");
         _state = database.GetCollection<BsonDocument>("owner_desk_state");
         _indexes = new Lazy<Task>(CreateIndexesAsync);
     }
@@ -241,6 +243,13 @@ public class OwnerDeskStore
     public Task LinkPurchaseAsync(string key, string listingId) =>
         _purchases.UpdateOneAsync(p => p.Key == key && p.ListingId == null,
             Builders<ShopPurchase>.Update.Set(p => p.ListingId, listingId));
+
+    // ---- Sales read in emails ----
+
+    public Task<bool> HasSaleAsync(string key) => _sales.Find(s => s.Key == key).AnyAsync();
+
+    public Task SaveSaleAsync(ShopSale sale) =>
+        _sales.ReplaceOneAsync(s => s.Key == sale.Key, sale, new ReplaceOptions { IsUpsert = true });
 
     // ---- Briefs ----
 

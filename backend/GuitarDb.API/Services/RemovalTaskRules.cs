@@ -5,11 +5,12 @@ using GuitarDb.API.Models.Reverb;
 namespace GuitarDb.API.Services;
 
 /// <summary>
-/// The "Remove ... from the other platforms" task a sale calls for, so one guitar is not sold
-/// twice. Reverb sales come from Reverb's orders; every other sale comes from the books, where
-/// each path that marks a guitar sold stamps <see cref="Transaction.SoldRecordedAt"/>. Nothing
-/// here touches a listing, and only the owner ticks one of these off: no record shows that an
-/// eBay or Facebook listing is down.
+/// The "Remove ... from the other platforms" task for a sale the shop recorded by itself, so one
+/// guitar is not sold twice: on Reverb, on the website, or read by the brief in an email
+/// (<see cref="EmailedSaleRules"/>). A guitar the owner disables or marks sold by hand gets
+/// none: the owner is there, and disabling opens every marketplace. In all three the site's own
+/// listing is already down. Only the owner ticks one off, since no record shows that an eBay
+/// or Facebook listing is gone.
 /// </summary>
 public static class RemovalTaskRules
 {
@@ -19,24 +20,12 @@ public static class RemovalTaskRules
     /// <summary>What the key of the brief's own version of this task starts with.</summary>
     private const string BriefPrefix = $"brief:{Kind}-";
 
+    public const string Website = "lukesguitarshop.com";
     private const string Reverb = "Reverb";
-    private const string Website = "the website";
-    private const string GearExchange = "Sweetwater Gear Exchange";
-    private const string EBay = "eBay";
-    private const string Facebook = "Facebook";
-    private static readonly string[] Platforms = { Reverb, Website, GearExchange, EBay, Facebook };
-
-    /// <summary>"Sold Via" choices that are money in, but not a guitar leaving the shop.</summary>
-    private static readonly HashSet<string> NotSales = new(StringComparer.OrdinalIgnoreCase) { "Insurance", "Restocking Fee" };
+    private static readonly string[] Platforms = { Reverb, "Gear Exchange", "eBay", "Facebook" };
 
     /// <summary>Longest guitar name in a title. The board refuses to save a title over 200 characters.</summary>
     private const int MaxGuitar = 110;
-
-    /// <summary>
-    /// How much older than the date typed in Finances the brief's task may be. A sale written
-    /// down a few days late is often dated the day it was typed.
-    /// </summary>
-    private static readonly TimeSpan TypedLateBy = TimeSpan.FromDays(7);
 
     public static bool IsRemoval(string? key) =>
         key != null && (OwnerTaskRules.KindOf(key) == Kind || key.StartsWith(BriefPrefix));
@@ -49,61 +38,50 @@ public static class RemovalTaskRules
                 Day(ShopCalendar.DayOf(SoldAt(o))), $"Sold on Reverb, order {o.OrderNumber}"));
 
     /// <summary>
-    /// Website sales, and those the owner records in Finances. A row stamped sold is one sale:
-    /// the day of the stamp is in the key, so a guitar that comes back and sells again gets a
-    /// new task, while editing the row does not.
+    /// Website sales, in person and holds turned into a sale included. The day of the stamp is in
+    /// the key, so a guitar that comes back and sells again gets a new task, while editing the
+    /// row does not.
     /// </summary>
-    /// <param name="briefTasks">The brief may have read about a sale before the owner typed it in.</param>
-    public static IEnumerable<TaskSeed> FromBooks(IEnumerable<Transaction> books, IReadOnlyCollection<MyListing> listings,
-        IReadOnlyCollection<OwnerTask> briefTasks, DateTime start)
+    public static IEnumerable<TaskSeed> FromWebsite(IEnumerable<Transaction> books, IReadOnlyCollection<MyListing> listings, DateTime start)
     {
-        foreach (var sale in books.Where(t => t.TransactionType == "sold" && t.SoldRecordedAt >= start))
+        foreach (var sale in books.Where(t => t.TransactionType == "sold" && t.SoldVia == Website && t.SiteSaleAt >= start))
         {
-            // Dated before this began: an old sale written down late.
-            if (sale.Date < ShopCalendar.DayOf(start) || NotSales.Contains(sale.SoldVia?.Trim() ?? "")) continue;
-            var soldOn = PlatformOf(sale.SoldVia);
-            // Its Reverb order makes the task.
-            if (soldOn == Reverb) continue;
-            var listing = listings.FirstOrDefault(l =>
-                sale.ListingId != null ? l.Id == sale.ListingId : l.ListingTitle == sale.GuitarName);
-            // Never for sale here, or a guest seller's own guitar.
-            if (listing == null || !string.IsNullOrEmpty(listing.SellerId)) continue;
-            if (IsCaseOrSupply(sale.GuitarName, listing.Price)) continue;
-            // The site records its own sales at once, so the brief cannot have been first.
-            if (soldOn != Website && briefTasks.Any(t => Covers(t, sale))) continue;
-
-            yield return new($"{Kind}:books:{sale.Id}:{Day(ShopCalendar.DayOf(sale.SoldRecordedAt!.Value))}",
-                Title(sale.GuitarName, soldOn), $"/finances?txn={sale.Id}", Day(sale.Date),
-                soldOn == Website ? "Sold on the website"
-                    : string.IsNullOrWhiteSpace(sale.SoldVia) ? "Sold, from Finances" : $"Sold via {sale.SoldVia.Trim()}, from Finances");
+            var listing = listings.FirstOrDefault(l => l.Id == sale.ListingId);
+            // A guest seller's guitar is not on the shop's marketplaces.
+            if (listing == null || !string.IsNullOrEmpty(listing.SellerId) || IsCaseOrSupply(sale.GuitarName, listing.Price)) continue;
+            yield return new($"{Kind}:website:{sale.Id}:{Day(ShopCalendar.DayOf(sale.SiteSaleAt!.Value))}",
+                Title(sale.GuitarName, Website), $"/finances?txn={sale.Id}", Day(sale.Date), "Sold on the website");
         }
     }
 
-    /// <summary>The platform a "Sold Via" names, or null for one that is only a way to pay ("Cash").</summary>
-    private static string? PlatformOf(string? soldVia) => (soldVia ?? "").Trim().ToLowerInvariant() switch
+    /// <summary>
+    /// A sale the brief read in an email. When it could not be tied to one guitar, the task is to
+    /// disable the right one. Null when there is nothing to do.
+    /// </summary>
+    public static TaskSeed? FromEmail(ShopSale sale)
     {
-        "reverb" => Reverb,
-        "lukesguitarshop.com" => Website,
-        "gear exchange" or "sweetwater" or "sweetwater gear exchange" => GearExchange,
-        "ebay" => EBay,
-        "facebook" or "facebook marketplace" => Facebook,
-        _ => null
-    };
-
-    private static string Title(string guitar, string? soldOn)
-    {
-        guitar = guitar.Trim();
-        if (guitar.Length > MaxGuitar) guitar = guitar[..(MaxGuitar - 1)].TrimEnd() + "…";
-        // The site takes its own listing down when a guitar sells on Reverb (ReverbSalesService).
-        var others = Platforms.Where(p => p != soldOn && !(soldOn == Reverb && p == Website)).ToList();
-        return $"Remove {guitar} from {string.Join(", ", others.SkipLast(1))} and {others[^1]}";
+        if (sale.Result == ShopSaleResult.ByHand || IsCaseOrSupply(sale.Title, sale.Price)) return null;
+        var marked = sale.Result == ShopSaleResult.Marked;
+        return new($"{Kind}:{sale.Key}",
+            marked ? Title(sale.Title, sale.Source) : $"Disable {Short(sale.Title)}: it sold on {Name(sale.Source)}",
+            "/admin?tab=listings", Day(ShopCalendar.DayOf(sale.SoldAt)),
+            $"Sold on {Name(sale.Source)}, order {sale.Reference}. " + (marked
+                ? "Marked sold here from the email."
+                : "The email did not match exactly one guitar for sale here, so nothing was marked sold."));
     }
 
-    private static bool Covers(OwnerTask briefTask, Transaction sale)
+    private static string Title(string guitar, string soldOn)
     {
-        if (!IsRemoval(briefTask.Key) || briefTask.CreatedAt < sale.Date - TypedLateBy) return false;
-        var named = Regex.Match(briefTask.Title, @"^\s*(?:remove|delist|take)\s+(?:the\s+)?(?<guitar>.+?)\s+(?:from|off|down)\b", RegexOptions.IgnoreCase);
-        return PurchaseRules.IsSameGuitar(named.Success ? named.Groups["guitar"].Value : briefTask.Title, sale.GuitarName);
+        var others = Platforms.Where(p => p != soldOn).Select(Name).ToList();
+        return $"Remove {Short(guitar)} from {string.Join(", ", others.SkipLast(1))} and {others[^1]}";
+    }
+
+    private static string Name(string platform) => platform == "Gear Exchange" ? "Sweetwater Gear Exchange" : platform;
+
+    private static string Short(string guitar)
+    {
+        guitar = guitar.Trim();
+        return guitar.Length <= MaxGuitar ? guitar : guitar[..(MaxGuitar - 1)].TrimEnd() + "…";
     }
 
     private static DateTime SoldAt(ReverbOrder order) => (order.PaidAt ?? order.CreatedAt).UtcDateTime;

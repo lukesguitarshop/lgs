@@ -212,6 +212,56 @@ public class ShopPurchase
     public string? ListingId { get; set; }
 }
 
+/// <summary>
+/// A sale on a marketplace the site cannot ask, read by the brief in an email. Kept, so the same
+/// email read again does nothing, even if the guitar has come back since.
+/// </summary>
+public class ShopSale
+{
+    /// <summary>"gear-exchange:471117".</summary>
+    [BsonId]
+    public string Key { get; set; } = string.Empty;
+
+    /// <summary>Spelled as in Finances ("Gear Exchange").</summary>
+    [BsonElement("source")]
+    public string Source { get; set; } = string.Empty;
+
+    [BsonElement("reference")]
+    public string Reference { get; set; } = string.Empty;
+
+    [BsonElement("title")]
+    public string Title { get; set; } = string.Empty;
+
+    [BsonElement("sold_at")]
+    [BsonDateTimeOptions(Kind = DateTimeKind.Utc)]
+    public DateTime SoldAt { get; set; }
+
+    [BsonElement("price")]
+    public decimal? Price { get; set; }
+
+    /// <summary>The Gmail link of the email.</summary>
+    [BsonElement("email")]
+    public string Email { get; set; } = string.Empty;
+
+    /// <summary>One of <see cref="ShopSaleResult"/>.</summary>
+    [BsonElement("result")]
+    public string Result { get; set; } = string.Empty;
+
+    /// <summary>The guitar it marked sold.</summary>
+    [BsonElement("listing_id")]
+    public string? ListingId { get; set; }
+}
+
+public static class ShopSaleResult
+{
+    /// <summary>The guitar was marked sold and taken off the site.</summary>
+    public const string Marked = "marked";
+    /// <summary>The owner had already taken it down.</summary>
+    public const string ByHand = "by_hand";
+    /// <summary>No single guitar on the site fits. The owner has a task to sort it out.</summary>
+    public const string Unclear = "unclear";
+}
+
 /// <summary>One day's brief, as Claude wrote it.</summary>
 public class DailyBrief
 {
