@@ -70,6 +70,7 @@ G:\Projects\lgs\
 | `Services/OwnerDeskService.cs` | Every 10 minutes: reads Reverb purchases, fills their finance rows, keeps the task board in step. Also serves the daily brief |
 | `Services/OwnerAlertService.cs` | Records an owner alert, sends pop-ups (`WebPush.cs`) and, where none exists, an email |
 | `Services/OwnerTaskRules.cs`, `Services/PurchaseRules.cs` | The rules behind the tasks, and matching purchases to listings and transactions |
+| `Services/RemovalTaskRules.cs` | The "Remove ... from the other platforms" task each sale calls for |
 | `Services/ScraperService.cs` | Reverb API integration and scraper orchestration (for production deployment) |
 
 ### Helpers
@@ -255,6 +256,7 @@ GET    /api/admin/users/{id}/activity - Get recent activity feed for a user (req
 | `owner_alerts` | What the admin bell shows | `key_idx` (unique), `created_ttl_idx` (TTL, 180 days) |
 | `owner_push_devices` | Browsers with pop-ups on | `endpoint_idx` (unique) |
 | `owner_tasks` | The owner's task board | `key_idx` (unique, sparse) |
+| `owner_desk_state` | When the board began adding "Remove ..." tasks | `_id` is the setting |
 | `shop_purchases` | Guitars bought, from Reverb's API or an email | `_id` is shop and order number |
 | `daily_briefs` | One brief per day | `_id` is the day |
 | `user_activities` | Per-user activity feed (login, add_to_cart, favorite, unfavorite, order_placed) shown in admin user page | `user_created_idx` (compound), `activity_ttl_idx` (TTL, 180 days) |

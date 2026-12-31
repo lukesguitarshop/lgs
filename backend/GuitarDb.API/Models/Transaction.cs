@@ -61,6 +61,16 @@ public class Transaction
     [BsonIgnoreIfNull]
     public string? ReverbOrderNumber { get; set; }
 
+    /// <summary>
+    /// When the site or the owner marked this row sold. Set as it becomes sold, not on later
+    /// edits, and missing on rows sold before the field existed, so those never look new.
+    /// Reverb sales have none: their order says when.
+    /// </summary>
+    [BsonElement("sold_recorded_at")]
+    [BsonDateTimeOptions(Kind = DateTimeKind.Utc)]
+    [BsonIgnoreIfNull]
+    public DateTime? SoldRecordedAt { get; set; }
+
     /// <summary>When the Reverb sale record was attached, so one the admin deletes stays deleted.</summary>
     [BsonElement("sale_record_at")]
     [BsonDateTimeOptions(Kind = DateTimeKind.Utc)]
@@ -120,4 +130,12 @@ public class Transaction
     [BsonElement("updated_at")]
     [BsonDateTimeOptions(Kind = DateTimeKind.Utc)]
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+
+    /// <summary>Changes the type, keeping <see cref="SoldRecordedAt"/> in step.</summary>
+    public void ChangeType(string type, DateTime now)
+    {
+        if (type != "sold") SoldRecordedAt = null;
+        else if (TransactionType != "sold") SoldRecordedAt = now;
+        TransactionType = type;
+    }
 }

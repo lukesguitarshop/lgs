@@ -291,11 +291,12 @@ function TaskCard({
 }) {
   const done = task.status === 'done';
   const due = task.dueDate && !done ? dueLabel(task.dueDate, toLocalDateInput()) : null;
+  const urgent = task.urgent && !done;
   const source = SOURCE_LABEL[task.source];
   const action = 'flex h-11 cursor-pointer items-center gap-1.5 px-2 hover:text-primary lg:h-8';
 
   return (
-    <li className="border border-border bg-background px-4 pb-1 pt-3">
+    <li className={`border bg-background px-4 pb-1 pt-3 ${urgent ? 'border-primary' : 'border-border'}`}>
       <p className={`break-words text-[15px] font-medium leading-snug ${done ? 'text-foreground/50 line-through' : ''}`}>{task.title}</p>
       {task.notes && !done && <p className="mt-1 whitespace-pre-line break-words text-[13px] text-foreground/65">{task.notes}</p>}
       {done && task.doneNote && (
@@ -304,8 +305,9 @@ function TaskCard({
           {task.doneEmail && <EmailLink href={task.doneEmail} about={task.doneNote} />}
         </p>
       )}
-      {(due || source || task.email) && (
-        <p className="mt-1.5 flex flex-wrap gap-x-3 text-xs text-foreground/55">
+      {(urgent || due || source || task.email) && (
+        <p className="mt-1.5 flex flex-wrap items-center gap-x-3 text-xs text-foreground/55">
+          {urgent && <span className="bg-primary px-1.5 py-0.5 font-semibold text-primary-foreground">Urgent</span>}
           {due && <span className={due.late ? 'font-semibold text-primary' : ''}>{due.text}</span>}
           {source && <span>{source}</span>}
           {task.email && <EmailLink href={task.email} about={task.title} />}

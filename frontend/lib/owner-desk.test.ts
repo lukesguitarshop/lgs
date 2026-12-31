@@ -27,6 +27,15 @@ describe('columnTasks', () => {
     expect(columnTasks(tasks, 'todo').map((t) => t.id)).toEqual(['soon', 'later', 'new', 'old', 'from the old Doing column']);
   });
 
+  it('puts urgent tasks ahead of anything due sooner', () => {
+    const tasks = [
+      task('late', { dueDate: '2026-12-01' }),
+      task('sold today', { dueDate: '2026-12-31', urgent: true }),
+      task('sold yesterday', { dueDate: '2026-12-30', urgent: true }),
+    ];
+    expect(columnTasks(tasks, 'todo').map((t) => t.id)).toEqual(['sold yesterday', 'sold today', 'late']);
+  });
+
   it('puts the latest finished first', () => {
     const tasks = [
       task('first', { status: 'done', completedAt: '2026-12-02T00:00:00Z', dueDate: '2026-12-01' }),

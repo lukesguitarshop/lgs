@@ -116,7 +116,8 @@ public class OwnerDeskService
         try
         {
             var now = DateTime.UtcNow;
-            var uncheckedKinds = new HashSet<string>();
+            // Nothing here can see whether a guitar is off the other platforms, so that is never ticked off.
+            var uncheckedKinds = new HashSet<string> { RemovalTaskRules.Kind };
 
             await ReadReverbPurchasesAsync(now, cancellationToken);
             List<ReverbOrder> toShip = new();
@@ -151,18 +152,13 @@ public class OwnerDeskService
                 .Concat(OwnerTaskRules.FromReverb(toShip))
                 .Concat(OwnerTaskRules.FromTradeIns(tradeIns))
                 .Concat(OwnerTaskRules.FromHolds(holds, GuitarOn))
+                .Concat(RemovalTaskRules.FromBooks(books, listings,
+                    await _store.GetAutomaticTasksAsync(OwnerTaskSource.Brief), await _store.GetRemovalStartAsync()))
                 .ToList();
 
             await _store.HideOldStepCardsAsync();
             var plan = OwnerTaskRules.Plan(seeds, await _store.GetAutomaticTasksAsync(OwnerTaskSource.Shop), uncheckedKinds);
-            foreach (var seed in plan.Add)
-            {
-                await _store.AddTaskAsync(new OwnerTask
-                {
-                    Key = seed.Key, Title = seed.Title, Notes = seed.Notes, Path = seed.Path,
-                    DueDate = seed.DueDate, Source = OwnerTaskSource.Shop
-                });
-            }
+            foreach (var seed in plan.Add) await _store.AddTaskAsync(seed.ToTask());
             foreach (var task in plan.Finish) await _store.FinishAutomaticTaskAsync(task.Key!, OwnerTaskSource.Shop);
             foreach (var task in plan.Reopen) await _store.ReopenAutomaticTaskAsync(task.Key!);
 
@@ -303,7 +299,7 @@ public class OwnerDeskService
                 {
                     // An id is what lets Claude tick off an owner's task, so only those it may have one.
                     id = t.Source == OwnerTaskSource.Owner && !t.KeepOpen ? t.Id : null,
-                    t.Key, t.Source, t.Title, t.Notes, t.Status, t.DueDate, t.Email, t.CreatedAt
+                    t.Key, t.Source, t.Title, t.Notes, t.Status, t.DueDate, t.Urgent, t.Email, t.CreatedAt
                 }),
             // Done or thrown away: not to be suggested again.
             closedKeys = (await _store.GetAutomaticTasksAsync(OwnerTaskSource.Brief))
@@ -339,7 +335,7 @@ public class OwnerDeskService
         {
             var title = Clip(task.Title, 200);
             if (title.Length == 0 || KeyFor(task.Key) is not { } key) continue;
-            if (OwnerTaskRules.IsCovered(task.Reference, shopKeys)) continue;
+            if (OwnerTaskRules.IsCovered(key, task.Reference, shopKeys)) continue;
             var email = GmailLink(task.Email);
             if (await _store.AddTaskAsync(new OwnerTask
                 {

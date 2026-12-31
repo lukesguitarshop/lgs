@@ -3757,6 +3757,10 @@ public class MongoDbService
                     .Set(t => t.SoldVia, "lukesguitarshop.com")
                     .Set(t => t.NeedsReview, true)
                     .Set(t => t.UpdatedAt, DateTime.UtcNow);
+                // Recording one sale twice is not a second sale, but another day's is, even
+                // when the row was never put back to for_sale in between.
+                if (txn.TransactionType != "sold" || txn.Date != saleDate)
+                    update = update.Set(t => t.SoldRecordedAt, DateTime.UtcNow);
                 await _transactionsCollection.UpdateOneAsync(t => t.Id == txn.Id, update);
             }
             else
@@ -3769,6 +3773,7 @@ public class MongoDbService
                     PurchasePrice = listing?.Price,
                     TransactionType = "sold",
                     SoldVia = "lukesguitarshop.com",
+                    SoldRecordedAt = DateTime.UtcNow,
                     NeedsReview = true,
                     CreatedAt = DateTime.UtcNow,
                     UpdatedAt = DateTime.UtcNow

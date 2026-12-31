@@ -231,7 +231,7 @@ public class OwnerDeskTests
     [InlineData("", false)]
     [InlineData(null, false)]
     public void An_emailed_order_the_shop_already_follows_is_not_added_again(string? reference, bool covered) =>
-        Assert.Equal(covered, OwnerTaskRules.IsCovered(reference, ["reverb:271001:list", "order:1"]));
+        Assert.Equal(covered, OwnerTaskRules.IsCovered("brief:x", reference, ["reverb:271001:list", "order:1"]));
 
     [Fact]
     public void An_order_needs_shipping_until_it_has_tracking()

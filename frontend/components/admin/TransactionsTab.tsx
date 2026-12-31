@@ -28,7 +28,7 @@ import { ResponsiveTable, type ResponsiveColumn } from '@/components/ui/responsi
 import { CopyButton } from '@/components/ui/copy-button';
 import { ReceiptsField } from '@/components/admin/ReceiptsField';
 
-const PLATFORMS = ['Reverb', 'Cash', 'PayPal', 'eBay', 'Venmo', 'Zelle', 'lukesguitarshop.com', 'Gear Exchange', 'Insurance', 'Restocking Fee'];
+const PLATFORMS = ['Reverb', 'Cash', 'PayPal', 'eBay', 'Venmo', 'Zelle', 'lukesguitarshop.com', 'Gear Exchange', 'Facebook', 'Insurance', 'Restocking Fee'];
 const PURCHASE_SOURCES = ['Reverb', 'PayPal', 'Venmo', 'Zelle', 'Cash', 'Sweetwater', 'Gear Exchange', 'eBay', 'Guitar Center', 'Facebook', 'Trade', 'Other'];
 const CARRIERS = ['UPS', 'USPS', 'FedEx'];
 

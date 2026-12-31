@@ -23,6 +23,8 @@ export interface OwnerTask {
   /** A calendar day, "yyyy-MM-dd". */
   dueDate: string | null;
   path: string | null;
+  /** Taking a sold guitar off the other platforms: until then it can be sold twice. */
+  urgent?: boolean;
   /** The Gmail link of the email it came from. */
   email?: string | null;
   source: 'owner' | 'shop' | 'brief';
@@ -62,7 +64,7 @@ export const updateTask = (id: string, { title, notes, status, dueDate }: TaskDr
   api.authPut<OwnerTask>(`${DESK}/tasks/${id}`, { title, notes, status, dueDate });
 export const deleteTask = (id: string) => api.authDelete<null>(`${DESK}/tasks/${id}`);
 
-/** The tasks of one column: open ones by due date (undated last), then newest; done ones by when they were finished. */
+/** The tasks of one column: open ones urgent first, then by due date (undated last), then newest; done ones by when they were finished. */
 export function columnTasks(tasks: OwnerTask[], status: TaskStatus): OwnerTask[] {
   const newest = (a: string | null, b: string | null) => (b ?? '').localeCompare(a ?? '');
   return tasks
@@ -70,7 +72,8 @@ export function columnTasks(tasks: OwnerTask[], status: TaskStatus): OwnerTask[]
     .sort((a, b) =>
       status === 'done'
         ? newest(a.completedAt, b.completedAt)
-        : (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || newest(a.createdAt, b.createdAt),
+        : Number(!!b.urgent) - Number(!!a.urgent) ||
+          (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || newest(a.createdAt, b.createdAt),
     );
 }
 

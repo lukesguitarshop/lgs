@@ -2616,6 +2616,7 @@ public class AdminController : ControllerBase
                 CreatedAt = DateTime.UtcNow,
                 UpdatedAt = DateTime.UtcNow
             };
+            if (transaction.TransactionType == "sold") transaction.SoldRecordedAt = transaction.CreatedAt;
             request.ApplyRecordsTo(transaction);
             await _mongoDbService.CreateTransactionAsync(transaction);
             return Ok(new { id = transaction.Id, message = "Transaction created" });
@@ -2638,7 +2639,7 @@ public class AdminController : ControllerBase
             existing.Date = request.Date.ToUniversalTime();
             existing.GuitarName = request.GuitarName;
             existing.PurchasePrice = request.PurchasePrice;
-            existing.TransactionType = request.TransactionType;
+            existing.ChangeType(request.TransactionType, DateTime.UtcNow);
             existing.SoldVia = request.SoldVia;
             existing.TradeFor = request.TradeFor;
             existing.Revenue = request.Revenue;

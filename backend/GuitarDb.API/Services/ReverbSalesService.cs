@@ -26,6 +26,7 @@ public class ReverbSalesService
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     private readonly OwnerAlertService _alerts;
+    private readonly OwnerDeskStore _desk;
 
     public ReverbSalesService(
         ReverbOrdersClient client,
@@ -33,9 +34,11 @@ public class ReverbSalesService
         EmailService emailService,
         IConfiguration configuration,
         ILogger<ReverbSalesService> logger,
-        OwnerAlertService alerts)
+        OwnerAlertService alerts,
+        OwnerDeskStore desk)
     {
         _alerts = alerts;
+        _desk = desk;
         _client = client;
         _mongoDbService = mongoDbService;
         _emailService = emailService;
@@ -75,7 +78,11 @@ public class ReverbSalesService
     public async Task<Dictionary<string, Transaction>> ApplyAsync(IReadOnlyCollection<ReverbOrder> orders)
     {
         var result = new Dictionary<string, Transaction>();
-        if (Enabled) await TellOwnerAsync(orders);
+        if (Enabled)
+        {
+            await TellOwnerAsync(orders);
+            await AddRemovalTasksAsync(orders);
+        }
         var itemIds = orders.SelectMany(ReverbSaleRules.ItemIds).Distinct().ToList();
         if (itemIds.Count == 0) return result;
 
@@ -127,6 +134,27 @@ public class ReverbSalesService
             await _alerts.RaiseAsync(OwnerAlertType.Order, $"reverb:{order.OrderNumber}",
                 $"Sold on Reverb: ${order.AmountProduct?.Value ?? order.Total?.Value:N0}",
                 $"{order.Title} — {order.BuyerName}", "/admin?tab=orders", email: true);
+        }
+    }
+
+    /// <summary>
+    /// Puts "remove from the other platforms" on the task board for each new sale, whether or
+    /// not the guitar is on the site. A task's key is its order number, and one the owner threw
+    /// away is kept hidden, so no later run adds it again.
+    /// </summary>
+    private async Task AddRemovalTasksAsync(IEnumerable<ReverbOrder> orders)
+    {
+        try
+        {
+            var seeds = RemovalTaskRules.FromReverb(orders, await _desk.GetRemovalStartAsync()).ToList();
+            if (seeds.Count == 0) return;
+            var known = (await _desk.GetAutomaticTasksAsync(OwnerTaskSource.Shop)).Select(t => t.Key).ToHashSet();
+            foreach (var seed in seeds.Where(s => !known.Contains(s.Key))) await _desk.AddTaskAsync(seed.ToTask());
+        }
+        catch (Exception ex)
+        {
+            // The guitar still has to come off the site. The next run tries again.
+            _logger.LogError(ex, "Could not add the remove-from-other-platforms tasks");
         }
     }
 

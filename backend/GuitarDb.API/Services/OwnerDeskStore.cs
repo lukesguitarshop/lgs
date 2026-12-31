@@ -1,4 +1,5 @@
 using GuitarDb.API.Models;
+using MongoDB.Bson;
 using MongoDB.Driver;
 
 namespace GuitarDb.API.Services;
@@ -14,6 +15,7 @@ public class OwnerDeskStore
     private readonly IMongoCollection<OwnerTask> _tasks;
     private readonly IMongoCollection<DailyBrief> _briefs;
     private readonly IMongoCollection<ShopPurchase> _purchases;
+    private readonly IMongoCollection<BsonDocument> _state;
     private readonly Lazy<Task> _indexes;
 
     public OwnerDeskStore(IConfiguration configuration)
@@ -25,6 +27,7 @@ public class OwnerDeskStore
         _tasks = database.GetCollection<OwnerTask>("owner_tasks");
         _briefs = database.GetCollection<DailyBrief>("daily_briefs");
         _purchases = database.GetCollection<ShopPurchase>("shop_purchases");
+        _state = database.GetCollection<BsonDocument>("owner_desk_state");
         _indexes = new Lazy<Task>(CreateIndexesAsync);
     }
 
@@ -125,6 +128,19 @@ public class OwnerDeskStore
         {
             return false;
         }
+    }
+
+    /// <summary>
+    /// When this shop began adding "remove from the other platforms" tasks: the first time
+    /// anything asked. Sales from before then get none.
+    /// </summary>
+    public async Task<DateTime> GetRemovalStartAsync()
+    {
+        var state = await _state.FindOneAndUpdateAsync(
+            Builders<BsonDocument>.Filter.Eq("_id", "removal_tasks"),
+            Builders<BsonDocument>.Update.SetOnInsert("since", DateTime.UtcNow),
+            new FindOneAndUpdateOptions<BsonDocument> { IsUpsert = true, ReturnDocument = ReturnDocument.After });
+        return state["since"].ToUniversalTime();
     }
 
     /// <summary>Links an automatic task to the email about it, unless it has one.</summary>

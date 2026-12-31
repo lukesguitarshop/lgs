@@ -8,7 +8,8 @@ The owner's desk has these parts, all under `/admin`:
 - **Task board** (`/admin/tasks`). `OwnerDeskService` runs every 10 minutes. It reads what the shop
   bought on Reverb, website orders, Reverb orders to ship, trade-ins and holds, and adds or ticks
   off tasks to match. A bought guitar gets one card, "List ...", which
-  covers it arriving and its photos. "Ship ..." comes when it sells.
+  covers it arriving and its photos. "Ship ..." comes when it sells, and so does "Remove ... from"
+  the other platforms (see below).
 - **Daily brief.** A Claude cloud scheduled task runs at 7 AM Eastern. It reads the shop's inbox,
   sends what it found to the API, and the brief shows at the top of the board. **Rerun brief** there
   starts it again (`BriefRunner`). The new brief replaces that day's, so every run covers the time
@@ -34,6 +35,25 @@ The owner's desk has these parts, all under `/admin`:
   A trade-in finished on the website fills the same way: source "Trade", the day the offer was accepted,
   and the accepted cash or credit offer as the cost. The label's cost is not recorded, so add it.
 - Offers and messages raise alerts, never tasks.
+
+## Taking a sold guitar off the other platforms
+
+`RemovalTaskRules` adds one urgent task per sale, due the day of the sale. It only adds the task: no
+listing is changed. Only the owner ticks it off, since nothing shows when an eBay or Facebook listing is down.
+
+| Sale | Seen | Key |
+|---|---|---|
+| Reverb | `ReverbSalesService`, every 5 minutes, from the order | `delist:reverb:<order number>` |
+| Website, in person, or a hold turned into a sale | next board sync (10 minutes) | `delist:books:<transaction>:<day recorded>` |
+| Any other row marked sold in Finances (Gear Exchange, eBay, Facebook, Cash...) | next board sync, once it is typed in | same |
+
+- Nothing is added for sales from before the feature first ran (`owner_desk_state`, `removal_tasks`), for
+  rows brought in by CSV, trades, "Insurance" or "Restocking Fee", a guest seller's guitar, a guitar never
+  listed on the site (Reverb sales excepted), or a title that plainly names a case or a supply.
+- `sold_recorded_at` on a transaction is set when it becomes sold, and not by later edits.
+- The brief's own version of this task must have a key that starts with `delist-`. That marks it urgent,
+  keeps the "Ship ..." task with the same order number from blocking it, and stops a second one when the
+  sale is typed into Finances (matched by guitar name).
 
 ## Settings
 

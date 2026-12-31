@@ -141,6 +141,10 @@ public class OwnerTask
     [BsonElement("completed_at")]
     [BsonDateTimeOptions(Kind = DateTimeKind.Utc)]
     public DateTime? CompletedAt { get; set; }
+
+    /// <summary>Shown first and marked on the board: until it is done, a sold guitar can be sold again.</summary>
+    [BsonIgnore]
+    public bool Urgent => Services.RemovalTaskRules.IsRemoval(Key);
 }
 
 public static class OwnerTaskStatus

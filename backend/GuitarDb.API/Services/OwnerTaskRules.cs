@@ -4,7 +4,13 @@ using GuitarDb.API.Models.Reverb;
 namespace GuitarDb.API.Services;
 
 /// <summary>A task the shop's records call for right now.</summary>
-public record TaskSeed(string Key, string Title, string Path, string? DueDate = null, string Notes = "");
+public record TaskSeed(string Key, string Title, string Path, string? DueDate = null, string Notes = "")
+{
+    public OwnerTask ToTask() => new()
+    {
+        Key = Key, Title = Title, Notes = Notes, Path = Path, DueDate = DueDate, Source = OwnerTaskSource.Shop
+    };
+}
 
 /// <summary>What bringing the board up to date takes.</summary>
 public record TaskSyncPlan(List<TaskSeed> Add, List<OwnerTask> Finish, List<OwnerTask> Reopen);
@@ -12,7 +18,8 @@ public record TaskSyncPlan(List<TaskSeed> Add, List<OwnerTask> Finish, List<Owne
 /// <summary>
 /// Works out the shop's own tasks from its records. They follow a guitar from the day it is
 /// bought to the day it ships: list it (one card, which covers it arriving and its photos),
-/// then pack and ship it. Offers and messages are not tasks (they raise alerts). Each has a key naming
+/// then pack and ship it. Taking a sold one off the other platforms is in
+/// <see cref="RemovalTaskRules"/>. Offers and messages are not tasks (they raise alerts). Each has a key naming
 /// the thing it is about, so the same order never gets two tasks, and a task whose reason
 /// has gone away (listed, shipped) can be ticked off.
 /// </summary>
@@ -127,11 +134,14 @@ public static class OwnerTaskRules
 
     /// <summary>
     /// The order number a brief's task is about is one the shop already has a task for. The
-    /// same sale often arrives twice, from an API and from an email.
+    /// same sale often arrives twice, from an API and from an email. One order calls for two
+    /// jobs, though: shipping it does not cover taking it off the other platforms, or the
+    /// other way round.
     /// </summary>
-    public static bool IsCovered(string? reference, IEnumerable<string> shopKeys) =>
+    public static bool IsCovered(string key, string? reference, IEnumerable<string> shopKeys) =>
         !string.IsNullOrWhiteSpace(reference)
-        && shopKeys.Any(k => k.Split(':').Contains(reference.Trim().TrimStart('#').ToLowerInvariant()));
+        && shopKeys.Where(k => RemovalTaskRules.IsRemoval(k) == RemovalTaskRules.IsRemoval(key))
+            .Any(k => k.Split(':').Contains(reference.Trim().TrimStart('#').ToLowerInvariant()));
 
     /// <summary>One card per guitar not listed yet. Arriving and photos are part of listing it, not cards of their own.</summary>
     public static IEnumerable<TaskSeed> FromPurchases(IEnumerable<ShopPurchase> purchases)
