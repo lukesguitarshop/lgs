@@ -248,7 +248,8 @@ The `ReverbApi__ApiKey` token needs the `read_orders` scope, plus `write_orders`
 
 `ReverbApi__BackgroundChecks=false` stops the timed order and purchase checks and the deal finder's
 check on page open. Opening the Reverb Orders tab still settles the sales it shows, and tracking
-still works. `fly.toml` sets it, with the deal finder timers off, while Reverb reviews the account.
+still works. Set it under `[env]` in `fly.toml` to pause them; the deal finder timers have their own
+`DealFinder__*__Enabled` settings.
 
 ---
 
