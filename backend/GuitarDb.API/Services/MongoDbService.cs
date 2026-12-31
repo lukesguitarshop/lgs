@@ -3916,6 +3916,23 @@ public class MongoDbService
         return result.ModifiedCount > 0;
     }
 
+    /// <summary>
+    /// Writes what a marketplace's emails say about a sale onto its transaction, provided nothing
+    /// has touched the row since it was read.
+    /// </summary>
+    public async Task<bool> ApplyEmailedSaleAsync(Transaction txn, EmailedSaleFill fill)
+    {
+        var update = Builders<Transaction>.Update.Set(t => t.UpdatedAt, DateTime.UtcNow);
+        if (fill.SalePrice != null) update = update.Set(t => t.SalePrice, fill.SalePrice);
+        if (fill.BuyerState != null) update = update.Set(t => t.BuyerState, fill.BuyerState);
+        if (fill.Carrier != null) update = update.Set(t => t.TrackingCarrier, fill.Carrier);
+        if (fill.Tracking != null) update = update.Set(t => t.TrackingNumber, fill.Tracking);
+
+        var result = await _transactionsCollection.UpdateOneAsync(
+            t => t.Id == txn.Id && t.UpdatedAt == txn.UpdatedAt, update);
+        return result.ModifiedCount > 0;
+    }
+
     /// <summary>Marks the sale record as attached. False when it already was.</summary>
     public async Task<bool> ClaimSaleRecordAsync(string transactionId) =>
         (await _transactionsCollection.UpdateOneAsync(t => t.Id == transactionId && t.SaleRecordAt == null,

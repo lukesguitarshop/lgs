@@ -52,10 +52,13 @@ nothing shows when an eBay or Facebook listing is gone.
 - An emailed sale comes in the brief's `sales`. `EmailedSaleRules` looks for the one live guitar it can be. If there
   is one, it is marked sold in Finances (platform, day and price, flagged "action needed") and taken off the
   site as a Reverb sale is: open offers are declined and an active hold is flagged.
-- If the owner had already disabled it, nothing happens. If no guitar or several fit, or the only match already
+- If the owner had already disabled it, there is no removal task, but its Finances row is still marked sold and
+  flagged, with a pop-up, unless the owner has written it up. If no guitar or several fit, or the only match already
   sold on Reverb or the website, nothing is marked and the task is "Disable ...: it sold on ...".
-- Each emailed sale is kept in `shop_sales` by order number, so the same email read again does nothing. One that
-  failed is not kept, so sending it again retries it.
+- The price, buyer's state and tracking go on the row while they are blank. Marketplace emails do not give the
+  fees or the payout, so revenue, shipping cost and profit are the owner's to enter.
+- Each emailed sale is kept in `shop_sales` by order number, so the same email read again only fills blanks, such
+  as tracking from a later email. One that failed is not kept, so sending it again retries it.
 - Nothing is added for sales from before the feature first ran (`owner_desk_state`, `removal_tasks`), a guest
   seller's guitar, or a title that plainly names a case or a supply.
 - `site_sale_at` on a transaction is set when the site records a website sale, never by the owner's edits.
@@ -104,10 +107,10 @@ Both are `POST` with the header `X-Brief-Key`.
 - `/api/brief/publish`: takes `headline`, `sections[{title, items[{text, email}]}]`,
   `purchases[{source, reference, title, boughtAt, total, carrier, tracking, arrived, cancelled, email}]`,
   `tasks[{key, title, notes, dueDate, reference, email}]`, `finish[key]`, `done[{id, why, email, listing}]` and
-  `sales[{source, reference, title, soldAt, price, email}]`. Task keys are put under
+  `sales[{source, reference, title, soldAt, price, buyerState, carrier, tracking, email}]`. Task keys are put under
   `brief:`, so `finish` reaches only the brief's own tasks. `done` ticks off
   the owner's own. The answer gives a `result` for each sale: `marked`, `by_hand`, `unclear`,
-  `already_recorded`, `too_old`, `not_usable` (something is missing) or `failed`.
+  `already_recorded` (blanks it can fill are filled), `too_old`, `not_usable` (something is missing) or `failed`.
 
 ## The scheduled task's prompt
 
@@ -135,6 +138,9 @@ Use the Gmail connector for lukesguitarshop@gmail.com. Search everything since "
 Purchases (Luke bought it): Reverb, Sweetwater, Gear Exchange (gearexchange@used-gear.sweetwater.com), eBay, PayPal, Guitar Center, Facebook and others. Record each guitar, amp or piece of gear for resale, with the order number exactly as written. Leave out boxes, tools, strings and other supplies. An email that it shipped or was delivered is an update to the same purchase: send the same source and reference, with tracking or arrived=true. If a "delivered" email has no order number, match it to a guitar in "purchases" and use that one's reference; if none clearly matches, make it a task instead.
 Sales: Reverb and website sales already reach the board by themselves, so add no tasks for them. For a Gear Exchange, eBay or Facebook sale, do two things:
 - Put it in "sales". The shop then marks the guitar sold, takes it off the website and adds the task to remove it from the other places, so never add a task to remove a guitar or to record a sale in Finances. Send it only when an email from the marketplace itself says the item sold, such as Gear Exchange's "Congrats, you sold an item!". An accepted offer, a pending order or a message is not a sale yet. Copy the guitar's full name from the email. "price" is what it sold for and "soldAt" is when the email came. The order number on Gear Exchange is the number at the end of the "Ship Your Gear" link (.../listings/sold/471117), not the listing number. If you cannot find an order number, leave it out of "sales" and add a task "Mark <guitar> sold" instead.
+  eBay's email is "You made the sale for ..." from ebay@ebay.com. Open it: "Sold" is the price and "Order" is the order number. It cuts the guitar's name short, so search the inbox for other eBay emails about the same guitar (a buyer's message has the full name with the year) and use the full name. If you find none, use the short name.
+  "buyerState" is the two-letter state in the buyer's address, such as "CA". Never send the rest of the address or the buyer's name.
+  When a later email gives the tracking number for a sale, send that sale again with the same source and reference plus "carrier" and "tracking". The shop fills in only what is blank.
 - Add a task "Ship <guitar>" with the order number as reference. Finish it when an email shows the parcel shipped, or was delivered.
 Other tasks: anything that needs Luke to act. Examples: the State of Ohio, the IRS or EIN, the vendor's license, tax, insurance claims, UPS or FedEx problems, refunds and disputes, bills, account problems, a customer question written straight to the shop's email. An email Luke sent from lukesguitarshop@gmail.com to that same address is a note to self, so make it a task.
 Never a task: answering an offer on Reverb or anywhere else, replying to a Reverb message (mention unread ones under "Waiting on you" instead), watching or waiting for something, promotions, newsletters, sign-in codes, offers that expired or were declined, and anything already handled in the thread.
@@ -175,7 +181,7 @@ curl -sS -m 90 -w '\nHTTP %{http_code}\n' -X POST -H "X-Brief-Key: $LGS_BRIEF_KE
  "purchases":[{"source":"Reverb|Sweetwater|Gear Exchange|eBay|PayPal|Guitar Center|Facebook|Other","reference":"order number","title":"make, model, year, finish","boughtAt":"2026-12-28T15:00:00Z","total":0.00,"carrier":null,"tracking":null,"arrived":false,"cancelled":false,"email":"viewUrl or null"}],
  "tasks":[{"key":"","title":"","notes":"","dueDate":"yyyy-MM-dd or null","reference":"order number or null","email":"viewUrl or null"}],
  "finish":["brief:key"],
- "sales":[{"source":"Gear Exchange|eBay|Facebook","reference":"order number","title":"the guitar's full name from the email","soldAt":"2026-12-28T15:00:00Z","price":0.00,"email":"viewUrl"}],
+ "sales":[{"source":"Gear Exchange|eBay|Facebook","reference":"order number","title":"the guitar's full name from the email","soldAt":"2026-12-28T15:00:00Z","price":0.00,"buyerState":"two letters or null","carrier":null,"tracking":null,"email":"viewUrl"}],
  "done":[{"id":"the task's id","why":"","email":"viewUrl or null","listing":"id from listed, or null"}]}
 "total" is everything Luke paid, shipping and tax included, or null. Task titles start with a verb. Notes say which email it came from (sender and date), with no customer phone numbers, street addresses or card details.
 If it is not HTTP 200, fix the JSON and try once more. The answer gives a "result" for each sale. For "not_usable" or "failed", correct that sale if something is missing and send the whole JSON once more.

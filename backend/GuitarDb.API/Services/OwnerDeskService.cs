@@ -52,7 +52,8 @@ public record BriefDone(string? Id, string? Why, string? Email = null, string? L
 /// <summary>A sale Claude read in a marketplace's email.</summary>
 /// <param name="Reference">The order number, which tells two sales apart.</param>
 /// <param name="Email">The email's Gmail link. Without it nothing is marked sold.</param>
-public record BriefSale(string? Source, string? Reference, string? Title, DateTime? SoldAt = null, decimal? Price = null, string? Email = null);
+public record BriefSale(string? Source, string? Reference, string? Title, DateTime? SoldAt = null, decimal? Price = null, string? Email = null,
+    string? BuyerState = null, string? Carrier = null, string? Tracking = null);
 
 /// <param name="Finish">Keys of the brief's own tasks that turned out to be done.</param>
 /// <param name="Done">The owner's own tasks that turned out to be done.</param>
@@ -393,8 +394,16 @@ public class OwnerDeskService
                 var result = "not_usable";
                 try
                 {
-                    if (EmailedSaleRules.Read(item, now) is { } sale)
-                        result = sale.SoldAt < start ? "too_old" : await _store.HasSaleAsync(sale.Key) ? "already_recorded" : await RecordSaleAsync(sale);
+                    // A later email, such as the tracking, need not repeat when it sold.
+                    if (EmailedSaleRules.KeyOf(item) is { } key && await _store.GetSaleAsync(key) is { } known)
+                    {
+                        result = "already_recorded";
+                        await FillFromEmailAsync(known, item);
+                    }
+                    else if (EmailedSaleRules.Read(item, now) is { } sale)
+                    {
+                        result = sale.SoldAt < start ? "too_old" : await RecordSaleAsync(sale, item);
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -412,7 +421,7 @@ public class OwnerDeskService
         return results;
     }
 
-    private async Task<string> RecordSaleAsync(ShopSale sale)
+    private async Task<string> RecordSaleAsync(ShopSale sale, BriefSale found)
     {
         // Read afresh, so the sale before this one counts.
         var (result, listing) = EmailedSaleRules.Match(sale,
@@ -427,20 +436,33 @@ public class OwnerDeskService
             task.Email = sale.Email;
             await _store.AddTaskAsync(task);
         }
+        var writtenUp = false;
         if (listing != null)
         {
             // A row the owner has already written up keeps its figures.
-            if ((await _mongoDbService.GetTransactionByListingIdAsync(listing.Id!, listing.ListingTitle))?.TransactionType != "sold")
+            writtenUp = (await _mongoDbService.GetTransactionByListingIdAsync(listing.Id!, listing.ListingTitle))?.TransactionType == "sold";
+            if (!writtenUp)
                 await _mongoDbService.MarkListingsSoldInTransactionsAsync(new[] { listing.Id! }, sale.SoldAt, sale.Source, sale.Price);
-            await _reverbSales.TakeOffShopAsync(listing, sale.Source, sale.Reference);
+            await FillFromEmailAsync(sale, found);
+            if (result == ShopSaleResult.Marked) await _reverbSales.TakeOffShopAsync(listing, sale.Source, sale.Reference);
         }
         await _store.SaveSaleAsync(sale);
-        if (result != ShopSaleResult.ByHand)
+        // Disabled by hand but still for sale in the books is news too: the row needs finishing.
+        if (result != ShopSaleResult.ByHand || (listing != null && !writtenUp))
         {
             await _alerts.RaiseAsync(OwnerAlertType.Order, sale.Key,
                 $"Sold on {sale.Source}" + (sale.Price is { } price ? $": ${price:N0}" : ""), sale.Title, "/admin/tasks");
         }
         return result;
+    }
+
+    /// <summary>Puts what an email says about a sale on its finance row, where the row is blank.</summary>
+    private async Task FillFromEmailAsync(ShopSale sale, BriefSale found)
+    {
+        if (sale.ListingId == null || GmailLink(found.Email) == null) return;
+        var row = await _mongoDbService.GetTransactionByListingIdAsync(sale.ListingId);
+        if (row != null && EmailedSaleRules.Plan(row, sale, found) is { } fill && await _mongoDbService.ApplyEmailedSaleAsync(row, fill))
+            _logger.LogInformation("Filled transaction {TransactionId} from the emails about sale {Key}", row.Id, sale.Key);
     }
 
     private async Task<bool> FinishOwnTaskAsync(BriefDone done)

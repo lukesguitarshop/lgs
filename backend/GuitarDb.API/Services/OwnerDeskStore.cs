@@ -246,7 +246,7 @@ public class OwnerDeskStore
 
     // ---- Sales read in emails ----
 
-    public Task<bool> HasSaleAsync(string key) => _sales.Find(s => s.Key == key).AnyAsync();
+    public async Task<ShopSale?> GetSaleAsync(string key) => await _sales.Find(s => s.Key == key).FirstOrDefaultAsync();
 
     public Task SaveSaleAsync(ShopSale sale) =>
         _sales.ReplaceOneAsync(s => s.Key == sale.Key, sale, new ReplaceOptions { IsUpsert = true });

@@ -188,6 +188,7 @@ public class RemovalTaskTests
         // Disabled, and not written up yet.
         var sale = Matched(Emailed(), Listed(disabled: true));
         Assert.Equal(ShopSaleResult.ByHand, sale.Result);
+        Assert.NotNull(sale.ListingId); // so its finance row can still be marked sold
         Assert.Null(RemovalTaskRules.FromEmail(sale));
 
         // Written up in Finances.
@@ -236,6 +237,38 @@ public class RemovalTaskTests
     {
         var other = Listed("Ibanez RGR762AHBFWK Prestige - Weathered Black with Upgraded Pickups");
         Assert.Equal(Listing.Id, Matched(Emailed(), other, Listing).ListingId);
+    }
+
+    [Fact]
+    public void Ebays_shortened_name_finds_the_one_for_sale_beside_one_sold_before()
+    {
+        var sale = EmailedSaleRules.Read(new("eBay", "10-15633-08576", "Fender American Nashville B-Bender Telecaster with ...", Later, 1950m, Link), Later.AddHours(1))!;
+        var live = Listed("Fender American Nashville B-Bender Telecaster with Maple Fretboard 2012 - 3-Color Sunburst");
+        var before = Listed("Fender American Nashville B-Bender Telecaster with Maple Fretboard 2013 Black W/ OHSC", disabled: true);
+
+        var (result, listing) = EmailedSaleRules.Match(sale, [live, before, Listed("Fender Telecaster Plus V2 1997 - Crimson Burst")],
+            [Row(live, "for_sale"), Row(before, via: "Reverb", date: Later.AddDays(-20))]);
+
+        Assert.Equal("ebay:10-15633-08576", sale.Key);
+        Assert.Equal((ShopSaleResult.Marked, live.Id), (result, listing?.Id));
+    }
+
+    [Fact]
+    public void An_email_fills_only_blanks_on_its_own_sale()
+    {
+        var sale = Emailed();
+        var found = Email with { BuyerState = " ca", Carrier = "UPS", Tracking = "1Z 999 AA1 0123456784" };
+        Transaction Sold(string via = "Gear Exchange") => Row(Listing, via: via, date: Later.Date);
+
+        Assert.Equal(new EmailedSaleFill(1275m, "CA", "UPS", "1Z999AA10123456784"), EmailedSaleRules.Plan(Sold(), sale, found));
+        Assert.Equal(new EmailedSaleFill(1275m, null, null, null), EmailedSaleRules.Plan(Sold(), sale, Email with { BuyerState = "California", Tracking = "soon" }));
+
+        var filled = Sold();
+        (filled.SalePrice, filled.BuyerState, filled.TrackingNumber) = (1200m, "OH", "9400");
+        Assert.Null(EmailedSaleRules.Plan(filled, sale, found));
+
+        Assert.Null(EmailedSaleRules.Plan(Sold("Reverb"), sale, found));
+        Assert.Null(EmailedSaleRules.Plan(Row(Listing, "for_sale"), sale, found)); // back on sale
     }
 
     [Fact]

@@ -247,7 +247,7 @@ public class ShopSale
     [BsonElement("result")]
     public string Result { get; set; } = string.Empty;
 
-    /// <summary>The guitar it marked sold.</summary>
+    /// <summary>The guitar that sold, when that is clear.</summary>
     [BsonElement("listing_id")]
     public string? ListingId { get; set; }
 }
@@ -256,7 +256,7 @@ public static class ShopSaleResult
 {
     /// <summary>The guitar was marked sold and taken off the site.</summary>
     public const string Marked = "marked";
-    /// <summary>The owner had already taken it down.</summary>
+    /// <summary>The owner had already taken it down. Its finance row is still marked sold, unless the owner did that too.</summary>
     public const string ByHand = "by_hand";
     /// <summary>No single guitar on the site fits. The owner has a task to sort it out.</summary>
     public const string Unclear = "unclear";
