@@ -31,6 +31,13 @@ public class CspResponse
     [JsonPropertyName("new_low_price")]
     public ReverbPrice? NewLowPrice { get; set; }
 
+    [JsonPropertyName("photos")]
+    public List<ReverbPhoto>? Photos { get; set; }
+
+    /// <summary>"electric-guitars", "parts", "effects-and-pedals"...</summary>
+    [JsonPropertyName("root_category_slug")]
+    public string? RootCategorySlug { get; set; }
+
     [JsonPropertyName("_links")]
     public CspLinks? Links { get; set; }
 

@@ -19,19 +19,26 @@ export interface FlipInput {
   shipping?: number | null;
   /** Expected resale price: the sold median. */
   median: number;
+  /** Sales tax paid when buying; 0 for a cash deal in person. */
+  taxRate?: number;
 }
 
 const saleNet = (median: number) => median * (1 - SELL_FEE_RATE) - SELL_SHIPPING;
-const buyCost = (price: number, shipping: number) => (price + shipping) * (1 + BUY_TAX_RATE);
+const buyCost = (price: number, shipping: number, taxRate: number) => (price + shipping) * (1 + taxRate);
 
 /** Profit from buying at `price` and reselling at the median. */
-export function flipProfit({ price, shipping, median }: FlipInput): number {
-  return saleNet(median) - buyCost(price, shipping ?? 0);
+export function flipProfit({ price, shipping, median, taxRate = BUY_TAX_RATE }: FlipInput): number {
+  return saleNet(median) - buyCost(price, shipping ?? 0, taxRate);
+}
+
+/** Lowest list price that leaves `profit` on a guitar that cost `paid` all in, rounded up to $5. */
+export function listPriceFor(paid: number, profit: number): number {
+  return Math.ceil((paid + profit + SELL_SHIPPING) / (1 - SELL_FEE_RATE) / 5) * 5;
 }
 
 /** Highest price that still leaves `profit`, rounded down to $5. */
-function offerFor(median: number, shipping: number, profit: number) {
-  return Math.floor(((saleNet(median) - profit) / (1 + BUY_TAX_RATE) - shipping) / 5) * 5;
+function offerFor(median: number, shipping: number, profit: number, taxRate: number) {
+  return Math.floor(((saleNet(median) - profit) / (1 + taxRate) - shipping) / 5) * 5;
 }
 
 export interface OfferSuggestion {
@@ -48,8 +55,9 @@ export interface OfferSuggestion {
 export function suggestOffer(input: FlipInput): OfferSuggestion | null {
   if (!(input.median > 0)) return null;
   const shipping = input.shipping ?? 0;
-  const offer = offerFor(input.median, shipping, TARGET_PROFIT);
-  const maxOffer = offerFor(input.median, shipping, MIN_PROFIT);
+  const taxRate = input.taxRate ?? BUY_TAX_RATE;
+  const offer = offerFor(input.median, shipping, TARGET_PROFIT, taxRate);
+  const maxOffer = offerFor(input.median, shipping, MIN_PROFIT, taxRate);
   const profitAtAsking = flipProfit(input);
 
   const kind = maxOffer <= 0 ? 'none' : profitAtAsking >= TARGET_PROFIT ? 'asking' : 'offer';

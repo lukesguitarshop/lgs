@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { flipProfit, suggestOffer } from './offer';
+import { flipProfit, listPriceFor, suggestOffer } from './offer';
 
 describe('flipProfit', () => {
   it('takes buy-side tax on price + shipping and sell-side 9.1% + $30 off the median', () => {
@@ -29,5 +29,24 @@ describe('suggestOffer', () => {
 
   it('treats unknown shipping as free', () => {
     expect(suggestOffer({ price: 1600, median: 2000 })?.offer).toBe(1435);
+  });
+
+  it('leaves tax out of a cash deal', () => {
+    // net 1788; 1788 - 250 = 1538 -> 1535; 1788 - 200 = 1588 -> 1585
+    expect(suggestOffer({ price: 0, median: 2000, taxRate: 0 })).toMatchObject({ offer: 1535, maxOffer: 1585 });
+  });
+});
+
+describe('listPriceFor', () => {
+  it('covers the cost, fees, shipping and profit, rounded up to $5', () => {
+    // (1000 + 250 + 30) / 0.909 = 1408.14 -> 1410
+    const list = listPriceFor(1000, 250);
+    expect(list).toBe(1410);
+    expect(flipProfit({ price: 1000, median: list, taxRate: 0 })).toBeGreaterThanOrEqual(250);
+    expect(flipProfit({ price: 1000, median: list - 5, taxRate: 0 })).toBeLessThan(250);
+  });
+
+  it('gives the break-even price for no profit', () => {
+    expect(flipProfit({ price: 800, median: listPriceFor(800, 0), taxRate: 0 })).toBeGreaterThanOrEqual(0);
   });
 });

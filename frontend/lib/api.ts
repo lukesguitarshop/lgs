@@ -180,6 +180,7 @@ export const api = {
 // Deal Finder API
 import type { PotentialBuy, PotentialBuyStats, PaginatedPotentialBuys } from './types/potential-buy';
 import type { ProductPriceResponse, ReverbListingPreview } from './types/product-price';
+import type { GuitarLookupResult, SavedGuitar, SavedGuitarPrices } from './types/guitar-lookup';
 
 export async function getPotentialBuys(
   status?: string,
@@ -234,6 +235,32 @@ export async function deletePotentialBuy(id: string): Promise<{ message: string 
 /** A Reverb product's cached sold history, for the deal finders' sold-history panel. */
 export async function getProductPrice(productId: string): Promise<ProductPriceResponse> {
   return api.authGet<ProductPriceResponse>(`/admin/product-prices/${productId}`);
+}
+
+/** Guitars in Reverb's catalog matching what was typed into the lookup tool. */
+export async function searchGuitars(query: string): Promise<GuitarLookupResult[]> {
+  return api.authGet<GuitarLookupResult[]>(`/admin/guitar-lookup/search?q=${encodeURIComponent(query)}`);
+}
+
+/** The sold price of one product picked in the lookup tool. */
+export async function getGuitarLookupPrice(productId: string): Promise<TradeInSoldPrice> {
+  return api.authGet<TradeInSoldPrice>(`/admin/guitar-lookup/products/${productId}`);
+}
+
+export async function getSavedGuitars(): Promise<SavedGuitar[]> {
+  return api.authGet<SavedGuitar[]>('/admin/guitar-lookup/saved');
+}
+
+export async function saveGuitar(guitar: { productId: string; imageUrl?: string | null } & SavedGuitarPrices): Promise<SavedGuitar> {
+  return api.authPost<SavedGuitar>('/admin/guitar-lookup/saved', guitar);
+}
+
+export async function updateSavedGuitar(id: string, prices: SavedGuitarPrices): Promise<SavedGuitar> {
+  return api.authPut<SavedGuitar>(`/admin/guitar-lookup/saved/${id}`, prices);
+}
+
+export async function deleteSavedGuitar(id: string): Promise<void> {
+  await api.authDelete(`/admin/guitar-lookup/saved/${id}`);
 }
 
 /** A Reverb listing's photos and details, sold ones included (reverb.com hides those). */

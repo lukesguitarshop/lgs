@@ -103,7 +103,7 @@ public static class ProductMatcher
 
     internal static readonly Regex YearRange = new(@"\b(19|20)\d{2}\s*-\s*((19|20)\d{2}|present)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex Year = new(@"\b(19|20)\d{2}\b", RegexOptions.Compiled);
-    private static readonly Regex TrailingYear = new(@"\b(19|20)\d{2}$", RegexOptions.Compiled);
+    internal static readonly Regex TrailingYear = new(@"\b(19|20)\d{2}$", RegexOptions.Compiled);
     private static readonly Regex Weight = new(@"\b\d+(\.\d+)?\s?(kg|lbs?)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex Bracketed = new(@"\([^)]*\)|\[[^\]]*\]", RegexOptions.Compiled);
 

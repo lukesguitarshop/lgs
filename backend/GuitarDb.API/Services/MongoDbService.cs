@@ -40,6 +40,7 @@ public class MongoDbService
     private readonly IMongoCollection<DiscountRedemption> _discountRedemptionsCollection;
     private readonly IMongoCollection<ProductPrice> _productPricesCollection;
     private readonly IMongoCollection<ProductOverride> _productOverridesCollection;
+    private readonly IMongoCollection<SavedGuitar> _savedGuitarsCollection;
     private readonly IMongoCollection<MerchProduct> _merchProductsCollection;
     private readonly ILogger<MongoDbService> _logger;
 
@@ -88,6 +89,7 @@ public class MongoDbService
         _discountRedemptionsCollection = database.GetCollection<DiscountRedemption>("discount_redemptions");
         _productPricesCollection = database.GetCollection<ProductPrice>("product_prices");
         _productOverridesCollection = database.GetCollection<ProductOverride>("product_overrides");
+        _savedGuitarsCollection = database.GetCollection<SavedGuitar>("saved_guitars");
         _merchProductsCollection = database.GetCollection<MerchProduct>("merch_products");
 
         CreateIndexesAsync().GetAwaiter().GetResult();
@@ -3503,6 +3505,33 @@ public class MongoDbService
         await _productPricesCollection.ReplaceOneAsync(x => x.ProductId == product.ProductId, product,
             new ReplaceOptions { IsUpsert = true }, ct);
     }
+
+    /// <summary>Cached sold medians by product ID, without the sales behind them.</summary>
+    public async Task<Dictionary<string, decimal?>> GetProductMediansAsync(IEnumerable<string> productIds, CancellationToken ct = default)
+    {
+        var rows = await _productPricesCollection
+            .Find(Builders<ProductPrice>.Filter.In(x => x.ProductId, productIds.Distinct()))
+            .Project(x => new { x.ProductId, x.Median })
+            .ToListAsync(ct);
+        return rows.ToDictionary(r => r.ProductId, r => r.Median);
+    }
+
+    // ===== Guitar lookup: saved guitars =====
+
+    public async Task<List<SavedGuitar>> GetSavedGuitarsAsync(CancellationToken ct = default) =>
+        await _savedGuitarsCollection.Find(_ => true).SortByDescending(x => x.CreatedAt).ToListAsync(ct);
+
+    public async Task CreateSavedGuitarAsync(SavedGuitar guitar, CancellationToken ct = default) =>
+        await _savedGuitarsCollection.InsertOneAsync(guitar, cancellationToken: ct);
+
+    /// <summary>Sets what a saved guitar was bought for and its list price; null when it no longer exists.</summary>
+    public async Task<SavedGuitar?> UpdateSavedGuitarAsync(string id, decimal? boughtFor, decimal? listAt, CancellationToken ct = default) =>
+        await _savedGuitarsCollection.FindOneAndUpdateAsync<SavedGuitar>(x => x.Id == id,
+            Builders<SavedGuitar>.Update.Set(x => x.BoughtFor, boughtFor).Set(x => x.ListAt, listAt),
+            new FindOneAndUpdateOptions<SavedGuitar> { ReturnDocument = ReturnDocument.After }, ct);
+
+    public async Task<bool> DeleteSavedGuitarAsync(string id, CancellationToken ct = default) =>
+        (await _savedGuitarsCollection.DeleteOneAsync(x => x.Id == id, ct)).DeletedCount > 0;
 
     public async Task<ProductOverride?> GetProductOverrideAsync(string key, CancellationToken ct = default) =>
         await _productOverridesCollection.Find(x => x.Key == key).FirstOrDefaultAsync(ct);

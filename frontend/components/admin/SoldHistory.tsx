@@ -219,8 +219,11 @@ export function SoldHistory({ deal, onSetProduct, joined = false, marks, default
   defaultOpen?: boolean;
   /** Offer "Wrong product?" on a matched product too, for text a customer typed. */
   allowChange?: boolean;
-  /** Saves a pasted product link or confirms the current match; rejects with an { message } error the panel shows. */
-  onSetProduct: (target: ProductTarget) => Promise<void>;
+  /**
+   * Saves a pasted product link or confirms the current match; rejects with an { message } error
+   * the panel shows. Left out where the product was picked by hand, so there is nothing to fix.
+   */
+  onSetProduct?: (target: ProductTarget) => Promise<void>;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const [product, setProduct] = useState<ProductPrice | null>(null);
@@ -268,7 +271,7 @@ export function SoldHistory({ deal, onSetProduct, joined = false, marks, default
   }, [open, deal.productId, product, loading, error]);
 
   const handleSave = async () => {
-    if (!url.trim()) return;
+    if (!url.trim() || !onSetProduct) return;
     setSaving(true);
     setSaveError(null);
     try {
@@ -284,11 +287,11 @@ export function SoldHistory({ deal, onSetProduct, joined = false, marks, default
   };
 
   // A loose match that's actually right only needs a click to be trusted
-  const canConfirm = !!deal.productId && !deal.priceReliable
+  const canConfirm = !!onSetProduct && !!deal.productId && !deal.priceReliable
     && (deal.unreliableReason === 'text_match' || deal.unreliableReason === 'broad_product');
   const [confirming, setConfirming] = useState(false);
   const handleConfirm = async () => {
-    if (!deal.productId) return;
+    if (!deal.productId || !onSetProduct) return;
     setConfirming(true);
     setSaveError(null);
     try {
@@ -331,7 +334,7 @@ export function SoldHistory({ deal, onSetProduct, joined = false, marks, default
             Right product
           </button>
         )}
-        {(!deal.productId || allowChange) && (
+        {onSetProduct && (!deal.productId || allowChange) && (
           <button
             onClick={() => { setEditing(e => !e); setSaveError(null); }}
             className="label-mono-sm inline-flex cursor-pointer items-center gap-1 text-muted-foreground transition-colors hover:text-primary"

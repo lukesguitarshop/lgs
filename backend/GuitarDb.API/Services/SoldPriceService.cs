@@ -319,6 +319,33 @@ public class SoldPriceService
         return delivered <= median * noOfferThresholdPercent / 100m;
     }
 
+    /// <summary>
+    /// Guitars in Reverb's catalog for text typed into the lookup tool, best fit first (see
+    /// <see cref="GuitarSearch"/>). Failed means nothing came back because a search didn't go through.
+    /// </summary>
+    public async Task<(List<CspResponse> Guitars, bool Failed)> SearchGuitarsAsync(string text, CancellationToken ct = default)
+    {
+        var (primary, fallbacks) = GuitarSearch.BuildQueries(text);
+        var guitars = new List<CspResponse>();
+        var failed = false;
+
+        async Task AddAsync(string query)
+        {
+            var (results, searchFailed) = await SearchCachedAsync(query, ct);
+            failed |= searchFailed;
+            guitars.AddRange(results.Where(r => GuitarSearch.IsGuitar(r) && guitars.All(g => g.Id != r.Id)));
+        }
+
+        foreach (var query in primary) await AddAsync(query);
+        foreach (var query in fallbacks)
+        {
+            if (guitars.Count > 0) break;
+            await AddAsync(query);
+        }
+
+        return (GuitarSearch.Rank(guitars, text), failed && guitars.Count == 0);
+    }
+
     private async Task<(List<CspResponse> Results, bool Failed)> SearchCachedAsync(string query, CancellationToken ct)
     {
         if (_searchCache.TryGetValue(query, out var cached) && DateTime.UtcNow - cached.At < _cacheAge)

@@ -14,6 +14,7 @@ import {
   Package,
   Receipt,
   ReceiptText,
+  Search,
   Shirt,
   Star,
   Tag,
@@ -107,6 +108,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
   {
     label: 'Tools',
     items: [
+      tool('lookup', 'Guitar Lookup', Search),
       tool('in-person', 'In-Person Sale', CreditCard, { also: ['/admin/in-person'] }),
       tool('merch', 'Merch', Shirt),
       tool('snippets', 'Snippets', Clipboard),

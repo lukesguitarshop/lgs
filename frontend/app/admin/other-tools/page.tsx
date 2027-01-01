@@ -17,6 +17,7 @@ import {
 import { ACTIVITY_TYPES, ActivityIcon } from '@/components/admin/activity-events';
 import { ReservationsTab } from '@/components/admin/ReservationsTab';
 import { InPersonSaleTab } from '@/components/admin/InPersonSaleTab';
+import { GuitarLookupTab } from '@/components/admin/GuitarLookupTab';
 import MerchTab from '@/components/admin/MerchTab';
 
 interface ScraperResponse {
@@ -267,6 +268,11 @@ function OtherToolsContent() {
   return (
     <div className="max-w-4xl lg:max-w-6xl xl:max-w-7xl mx-auto">
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+        {/* Guitar Lookup Tab */}
+        <TabsContent value="lookup">
+          <GuitarLookupTab />
+        </TabsContent>
+
         {/* In-Person Sale Tab */}
         <TabsContent value="in-person">
           <div className="bg-[#FFFFF3] rounded-lg border border-gray-200 p-4 md:p-6">
