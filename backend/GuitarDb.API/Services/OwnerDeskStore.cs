@@ -248,6 +248,8 @@ public class OwnerDeskStore
 
     public async Task<ShopSale?> GetSaleAsync(string key) => await _sales.Find(s => s.Key == key).FirstOrDefaultAsync();
 
+    public Task<List<ShopSale>> GetSalesAsync(string source) => _sales.Find(s => s.Source == source).ToListAsync();
+
     public Task SaveSaleAsync(ShopSale sale) =>
         _sales.ReplaceOneAsync(s => s.Key == sale.Key, sale, new ReplaceOptions { IsUpsert = true });
 

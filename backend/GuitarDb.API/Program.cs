@@ -67,6 +67,9 @@ builder.Services.AddHttpClient(nameof(BriefRunner), client => client.Timeout = T
 builder.Services.AddSingleton<BriefRunner>();
 builder.Services.AddHostedService<OwnerDeskSyncService>();
 
+// The shop's eBay orders, from sale emails and the reports the owner drops in.
+builder.Services.AddSingleton<EbayOrderService>();
+
 // Register ReservationService — shared enforcement + balance calculation for holds,
 // trade-ins and accepted offers. Single source of truth for "who is this promised to".
 builder.Services.AddSingleton<ReservationService>();

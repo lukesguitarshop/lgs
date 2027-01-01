@@ -38,6 +38,7 @@ G:\Projects\lgs\
 | `Controllers/MessagesController.cs` | Direct messaging to admin (requires auth); regular users can only message admin |
 | `Controllers/CartController.cs` | Pending cart items from accepted offers (requires auth) |
 | `Controllers/AdminDeskController.cs` | The owner's alerts, pop-up devices, task board and latest brief (admin auth) |
+| `Controllers/AdminEbayOrdersController.cs` | eBay orders for the Orders tab: sale emails the brief read, plus eBay's Orders report dropped in by the owner (admin auth) |
 | `Controllers/BriefController.cs` | The two calls the daily Claude brief makes (own key). See `docs/daily-brief.md` |
 | `Controllers/ActivityController.cs` | Records client-side user activity events (add-to-cart) via POST /api/activity (requires auth) |
 

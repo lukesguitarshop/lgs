@@ -59,6 +59,10 @@ nothing shows when an eBay or Facebook listing is gone.
   fees or the payout, so revenue, shipping cost and profit are the owner's to enter.
 - Each emailed sale is kept in `shop_sales` by order number, so the same email read again only fills blanks, such
   as tracking from a later email. One that failed is not kept, so sending it again retries it.
+- The eBay list on the Orders tab shows the eBay rows of `shop_sales` next to the orders from eBay's own Orders report,
+  which the owner drops there (`ebay_orders`, read in the browser by `frontend/lib/ebay/orders.ts`). The same order number
+  is one order, and the report wins: only it shows refunds, as a lowered total. Buyers' names, addresses, phones and emails
+  are never sent. Nothing on that list writes to Finances.
 - Nothing is added for sales from before the feature first ran (`owner_desk_state`, `removal_tasks`), a guest
   seller's guitar, or a title that plainly names a case or a supply.
 - `site_sale_at` on a transaction is set when the site records a website sale, never by the owner's edits.

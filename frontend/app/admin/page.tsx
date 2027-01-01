@@ -79,6 +79,11 @@ const BookSalesTab = dynamic(() => import('@/components/admin/BookSalesTab').the
   loading: TabSpinner,
 });
 
+const EbayOrdersTab = dynamic(() => import('@/components/admin/EbayOrdersTab').then(m => m.EbayOrdersTab), {
+  ssr: false,
+  loading: TabSpinner,
+});
+
 // Kestrel caps the request line at 8KB; a 24-character id plus a comma keeps this well under.
 const FULL_LISTING_BATCH = 100;
 
@@ -2424,6 +2429,8 @@ export default function AdminPage() {
         <TabsContent value="orders">
           {orderSource === 'reverb' ? (
             <ReverbOrdersTab sourceSwitch={<OrderSourceSwitch source={orderSource} onChange={setOrderSource} />} />
+          ) : orderSource === 'ebay' ? (
+            <EbayOrdersTab sourceSwitch={<OrderSourceSwitch source={orderSource} onChange={setOrderSource} />} />
           ) : orderSource !== 'shop' ? (
             <BookSalesTab
               marketplace={orderSource}
