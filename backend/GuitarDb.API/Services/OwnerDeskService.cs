@@ -95,6 +95,7 @@ public class OwnerDeskService
     private readonly MongoDbService _mongoDbService;
     private readonly ReverbOrdersClient _reverb;
     private readonly ReverbSalesService _reverbSales;
+    private readonly SoldListingEnder _ender;
     private readonly bool _paused;
     private readonly UpsTrackingService _ups;
     private readonly OwnerAlertService _alerts;
@@ -103,12 +104,13 @@ public class OwnerDeskService
     private readonly Dictionary<string, DateTime> _parcelsChecked = new();
 
     public OwnerDeskService(OwnerDeskStore store, MongoDbService mongoDbService, ReverbOrdersClient reverb,
-        ReverbSalesService reverbSales, UpsTrackingService ups, OwnerAlertService alerts, IConfiguration configuration, ILogger<OwnerDeskService> logger)
+        ReverbSalesService reverbSales, SoldListingEnder ender, UpsTrackingService ups, OwnerAlertService alerts, IConfiguration configuration, ILogger<OwnerDeskService> logger)
     {
         _store = store;
         _mongoDbService = mongoDbService;
         _reverb = reverb;
         _reverbSales = reverbSales;
+        _ender = ender;
         _paused = !configuration.GetValue("ReverbApi:BackgroundChecks", true);
         _ups = ups;
         _alerts = alerts;
@@ -123,7 +125,7 @@ public class OwnerDeskService
         try
         {
             var now = DateTime.UtcNow;
-            // Nothing here can see whether a guitar is off the other platforms, so that is never ticked off.
+            // Nothing here can see whether a guitar is off every other platform, so that is never ticked off.
             var uncheckedKinds = new HashSet<string> { RemovalTaskRules.Kind };
 
             await ReadReverbPurchasesAsync(now, cancellationToken);
@@ -167,6 +169,8 @@ public class OwnerDeskService
             foreach (var seed in plan.Add) await _store.AddTaskAsync(seed.ToTask());
             foreach (var task in plan.Finish) await _store.FinishAutomaticTaskAsync(task.Key!, OwnerTaskSource.Shop);
             foreach (var task in plan.Reopen) await _store.ReopenAutomaticTaskAsync(task.Key!);
+
+            await _ender.RunAsync(cancellationToken);
 
             foreach (var task in FirstTasks)
             {
@@ -413,6 +417,8 @@ public class OwnerDeskService
                 }
                 results.Add(new { item.Source, item.Reference, item.Title, result });
             }
+            // Now rather than on the next sync, so it cannot sell on Reverb in between.
+            await _ender.RunAsync(cancellationToken);
         }
         finally
         {

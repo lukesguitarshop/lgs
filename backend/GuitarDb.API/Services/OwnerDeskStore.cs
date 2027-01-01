@@ -145,6 +145,18 @@ public class OwnerDeskStore
         return state["since"].ToUniversalTime();
     }
 
+    /// <summary>Open tasks for guitars still to be taken off Reverb. One the owner has closed is dealt with.</summary>
+    public Task<List<OwnerTask>> GetTasksToEndOnReverbAsync(DateTime since) =>
+        _tasks.Find(t => t.EndOnReverb != null && t.CreatedAt >= since && t.Status != OwnerTaskStatus.Done && !t.Dismissed).ToListAsync();
+
+    /// <summary>Nothing more to do on Reverb for this task.</summary>
+    public Task SettleReverbEndingAsync(OwnerTask task, string title, string notes) =>
+        _tasks.UpdateOneAsync(t => t.Id == task.Id, Builders<OwnerTask>.Update
+            .Set(t => t.Title, title).Set(t => t.Notes, notes).Unset(t => t.EndOnReverb));
+
+    public Task CountReverbTryAsync(OwnerTask task) =>
+        _tasks.UpdateOneAsync(t => t.Id == task.Id, Builders<OwnerTask>.Update.Inc(t => t.ReverbTries, 1));
+
     /// <summary>Links an automatic task to the email about it, unless it has one.</summary>
     public Task LinkTaskEmailAsync(string key, string email) =>
         _tasks.UpdateOneAsync(t => t.Key == key && t.Email == null, Builders<OwnerTask>.Update.Set(t => t.Email, email));

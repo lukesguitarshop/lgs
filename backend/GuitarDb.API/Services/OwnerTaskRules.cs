@@ -4,11 +4,13 @@ using GuitarDb.API.Models.Reverb;
 namespace GuitarDb.API.Services;
 
 /// <summary>A task the shop's records call for right now.</summary>
-public record TaskSeed(string Key, string Title, string Path, string? DueDate = null, string Notes = "")
+/// <param name="EndOnReverb">The shop listing whose Reverb listing should be ended (<see cref="SoldListingEnder"/>).</param>
+public record TaskSeed(string Key, string Title, string Path, string? DueDate = null, string Notes = "", string? EndOnReverb = null)
 {
     public OwnerTask ToTask() => new()
     {
-        Key = Key, Title = Title, Notes = Notes, Path = Path, DueDate = DueDate, Source = OwnerTaskSource.Shop
+        Key = Key, Title = Title, Notes = Notes, Path = Path, DueDate = DueDate, Source = OwnerTaskSource.Shop,
+        EndOnReverb = EndOnReverb
     };
 }
 

@@ -130,6 +130,16 @@ public class OwnerTask
     [BsonElement("keep_open")]
     public bool KeepOpen { get; set; }
 
+    /// <summary>The sold guitar's shop listing, while its Reverb listing still has to be ended. Cleared once that is settled.</summary>
+    [BsonElement("end_on_reverb")]
+    [BsonIgnoreIfNull]
+    public string? EndOnReverb { get; set; }
+
+    /// <summary>How often ending it has failed.</summary>
+    [BsonElement("reverb_tries")]
+    [BsonIgnoreIfDefault]
+    public int ReverbTries { get; set; }
+
     /// <summary>An automatic task the owner deleted. Kept, hidden, so the next brief does not add it back.</summary>
     [BsonElement("dismissed")]
     public bool Dismissed { get; set; }

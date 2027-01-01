@@ -275,6 +275,28 @@ public class RemovalTaskTests
     public void An_emailed_case_gets_no_task() =>
         Assert.Null(RemovalTaskRules.FromEmail(Matched(Emailed("SKB 1SKB-66 Deluxe Guitar Case"), Listed("SKB 1SKB-66 Deluxe Guitar Case"))));
 
+    // ---- Off Reverb ----
+
+    [Fact]
+    public void Only_a_sale_made_elsewhere_ends_the_reverb_listing()
+    {
+        Assert.Equal(Listing.Id, Assert.Single(FromWebsite(SiteSale())).ToTask().EndOnReverb);
+        Assert.Equal(Listing.Id, RemovalTaskRules.FromEmail(Matched(Emailed(source: "eBay"), Listing))!.ToTask().EndOnReverb);
+        Assert.Null(Assert.Single(RemovalTaskRules.FromReverb([Sale()], Start)).EndOnReverb);
+        // Two alike: the owner has to say which one sold.
+        Assert.Null(RemovalTaskRules.FromEmail(Matched(Emailed(), Listed(), Listed()))!.EndOnReverb);
+    }
+
+    [Fact]
+    public void Once_off_reverb_the_task_names_only_the_others()
+    {
+        var ebay = RemovalTaskRules.FromEmail(Matched(Emailed(source: "eBay"), Listing))!.Title;
+        Assert.Equal($"Remove {Guitar} from Sweetwater Gear Exchange and Facebook", RemovalTaskRules.WithoutReverb(ebay));
+        Assert.Equal($"Remove {Guitar} from Sweetwater Gear Exchange, eBay and Facebook",
+            RemovalTaskRules.WithoutReverb(Assert.Single(FromWebsite(SiteSale())).Title));
+        Assert.Equal("take the ibanez down", RemovalTaskRules.WithoutReverb("take the ibanez down"));
+    }
+
     // ---- On the board ----
 
     [Fact]

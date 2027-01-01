@@ -95,6 +95,7 @@ builder.Services.AddHttpClient<ReverbOrdersClient>(client =>
     client.Timeout = TimeSpan.FromSeconds(30);
 });
 builder.Services.AddSingleton<ReverbSalesService>();
+builder.Services.AddSingleton<SoldListingEnder>();
 builder.Services.AddHostedService<ReverbSalesSyncService>();
 
 // Register Deal Finder services

@@ -248,11 +248,12 @@ through Reverb, the shipping cost. Reverb's payout is after that label, so the l
 to the revenue. Labels bought elsewhere (Shippo, Pirate Ship) have to be entered by hand. Once the
 order ships, a PDF of its figures joins the receipts; Reverb's API has no receipt of its own.
 
-The `ReverbApi__ApiKey` token needs the `read_orders` scope, plus `write_orders` to add tracking.
+The `ReverbApi__ApiKey` token needs the `read_orders` scope, plus `write_orders` to add tracking
+and `write_listings` to end the listing of a guitar that sold somewhere else (see `docs/daily-brief.md`).
 `ReverbApi__SyncSales=false` makes it read-only; `fly.dev.toml` sets that for the dev site.
 
-`ReverbApi__BackgroundChecks=false` stops the timed order and purchase checks and the deal finder's
-check on page open. Opening the Reverb Orders tab still settles the sales it shows, and tracking
+`ReverbApi__BackgroundChecks=false` stops the timed order and purchase checks, the ending of sold
+guitars' listings and the deal finder's check on page open. Opening the Reverb Orders tab still settles the sales it shows, and tracking
 still works. Set it under `[env]` in `fly.toml` to pause them; the deal finder timers have their own
 `DealFinder__*__Enabled` settings.
 

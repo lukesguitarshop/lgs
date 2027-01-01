@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Text;
 using System.Text.Json;
 using GuitarDb.API.Models.Reverb;
@@ -6,8 +7,8 @@ using GuitarDb.API.Models.Reverb;
 namespace GuitarDb.API.Services;
 
 /// <summary>
-/// The shop's own Reverb sales. The API key needs the read_orders scope, and write_orders
-/// to add tracking.
+/// The shop's own Reverb sales and listings. The API key needs the read_orders scope, write_orders
+/// to add tracking, and write_listings to end a listing.
 /// </summary>
 public class ReverbOrdersClient
 {
@@ -67,15 +68,50 @@ public class ReverbOrdersClient
         throw Refused((int)response.StatusCode, await response.Content.ReadAsStringAsync(cancellationToken), "write_orders");
     }
 
+    /// <summary>A listing's state ("live", "ordered", "sold", "ended"), or "deleted" when Reverb no longer has it.</summary>
+    public async Task<(string State, int Quantity)> GetListingStateAsync(string itemId, CancellationToken cancellationToken = default)
+    {
+        using var response = await _httpClient.GetAsync($"{BaseUrl}/listings/{Uri.EscapeDataString(itemId)}", cancellationToken);
+        if (response.StatusCode == HttpStatusCode.NotFound) return ("deleted", 0);
+        var content = await response.Content.ReadAsStringAsync(cancellationToken);
+        if (!response.IsSuccessStatusCode) throw Refused((int)response.StatusCode, content, "read_listings");
+
+        using var json = JsonDocument.Parse(content);
+        var root = json.RootElement;
+        return (root.TryGetProperty("state", out var state) && state.TryGetProperty("slug", out var slug) ? slug.GetString() ?? "unknown" : "unknown",
+            root.TryGetProperty("inventory", out var left) && left.TryGetInt32(out var quantity) ? quantity : 1);
+    }
+
+    /// <summary>
+    /// Takes a live listing down. "not_sold" is Reverb's reason for anything but a sale to a buyer
+    /// met on Reverb, which would bill its selling fee.
+    /// </summary>
+    public async Task EndListingAsync(string itemId, CancellationToken cancellationToken = default)
+    {
+        using var content = new StringContent("""{"reason":"not_sold"}""", Encoding.UTF8, "application/hal+json");
+        using var response = await _httpClient.PutAsync(
+            $"{BaseUrl}/my/listings/{Uri.EscapeDataString(itemId)}/state/end", content, cancellationToken);
+        if (response.IsSuccessStatusCode) return;
+
+        throw Refused((int)response.StatusCode, await response.Content.ReadAsStringAsync(cancellationToken), "write_listings");
+    }
+
     private ReverbOrdersException Refused(int status, string content, string scope)
     {
-        _logger.LogWarning("Reverb orders request returned HTTP {Status}", status);
+        _logger.LogWarning("Reverb request returned HTTP {Status}", status);
         var reason = ReverbDealFinderClient.ReadErrorMessage(content);
         return new ReverbOrdersException(status is 401 or 403
             ? $"Reverb refused the shop's API key ({reason ?? $"HTTP {status}"}). The key needs the {scope} scope."
-            : reason != null ? $"Reverb said: {reason}" : $"Reverb returned an error (HTTP {status})");
+            : reason != null ? $"Reverb said: {reason}" : $"Reverb returned an error (HTTP {status})")
+        {
+            MayPass = status is 408 or 429 or >= 500
+        };
     }
 }
 
 /// <summary>Reverb turned a request down; the message is fit to show the admin.</summary>
-public class ReverbOrdersException(string message) : Exception(message);
+public class ReverbOrdersException(string message) : Exception(message)
+{
+    /// <summary>True when the same request may work later.</summary>
+    public bool MayPass { get; init; }
+}

@@ -9,8 +9,8 @@ namespace GuitarDb.API.Services;
 /// guitar is not sold twice: on Reverb, on the website, or read by the brief in an email
 /// (<see cref="EmailedSaleRules"/>). A guitar the owner disables or marks sold by hand gets
 /// none: the owner is there, and disabling opens every marketplace. In all three the site's own
-/// listing is already down. Only the owner ticks one off, since no record shows that an eBay
-/// or Facebook listing is gone.
+/// listing is already down, and <see cref="SoldListingEnder"/> then ends the one on Reverb. Only the
+/// owner ticks a task off, since no record shows that an eBay or Facebook listing is gone.
 /// </summary>
 public static class RemovalTaskRules
 {
@@ -50,7 +50,7 @@ public static class RemovalTaskRules
             // A guest seller's guitar is not on the shop's marketplaces.
             if (listing == null || !string.IsNullOrEmpty(listing.SellerId) || IsCaseOrSupply(sale.GuitarName, listing.Price)) continue;
             yield return new($"{Kind}:website:{sale.Id}:{Day(ShopCalendar.DayOf(sale.SiteSaleAt!.Value))}",
-                Title(sale.GuitarName, Website), $"/finances?txn={sale.Id}", Day(sale.Date), "Sold on the website");
+                Title(sale.GuitarName, Website), $"/finances?txn={sale.Id}", Day(sale.Date), "Sold on the website", listing.Id);
         }
     }
 
@@ -67,13 +67,22 @@ public static class RemovalTaskRules
             "/admin?tab=listings", Day(ShopCalendar.DayOf(sale.SoldAt)),
             $"Sold on {Name(sale.Source)}, order {sale.Reference}. " + (marked
                 ? "Marked sold here from the email."
-                : "The email did not match exactly one guitar for sale here, so nothing was marked sold."));
+                : "The email did not match exactly one guitar for sale here, so nothing was marked sold."),
+            marked ? sale.ListingId : null);
     }
 
     private static string Title(string guitar, string soldOn)
     {
         var others = Platforms.Where(p => p != soldOn).Select(Name).ToList();
         return $"Remove {Short(guitar)} from {string.Join(", ", others.SkipLast(1))} and {others[^1]}";
+    }
+
+    /// <summary>The title once Reverb is taken care of. Reverb is always named first. One the owner reworded is kept.</summary>
+    public static string WithoutReverb(string title)
+    {
+        const string first = $" from {Reverb}, ";
+        var at = title.LastIndexOf(first, StringComparison.Ordinal);
+        return at < 0 ? title : $"{title[..at]} from {title[(at + first.Length)..]}";
     }
 
     private static string Name(string platform) => platform == "Gear Exchange" ? "Sweetwater Gear Exchange" : platform;

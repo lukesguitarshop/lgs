@@ -38,9 +38,10 @@ The owner's desk has these parts, all under `/admin`:
 
 ## Taking a sold guitar off the other platforms
 
-`RemovalTaskRules` adds one urgent task per sale the shop records by itself, due the day of the sale. No
-marketplace listing is changed; the site's own is already down. Only the owner ticks the task off, since
-nothing shows when an eBay or Facebook listing is gone.
+`RemovalTaskRules` adds one urgent task per sale the shop records by itself, due the day of the sale. The
+site's own listing is already down, and the one on Reverb is ended for the owner (below). The other
+marketplaces are never changed. Only the owner ticks the task off, since nothing shows when an eBay or
+Facebook listing is gone.
 
 | Sale | Seen | Key |
 |---|---|---|
@@ -61,6 +62,15 @@ nothing shows when an eBay or Facebook listing is gone.
   as tracking from a later email. One that failed is not kept, so sending it again retries it.
 - Nothing is added for sales from before the feature first ran (`owner_desk_state`, `removal_tasks`), a guest
   seller's guitar, or a title that plainly names a case or a supply.
+- **Reverb.** After a sale on the website, Gear Exchange, eBay or Facebook, `SoldListingEnder` ends the guitar's Reverb
+  listing: right after the brief reports an emailed sale, and on the next board sync for a website one. It uses the
+  listing's own `reverb_link`, and only when the sale was tied to one guitar that is now off the site. Once Reverb shows
+  the listing ended, Reverb comes off the task's title.
+- It ends only a live listing with one in stock. If Reverb shows the guitar sold there too, refuses, or cannot be reached
+  for six syncs (about an hour), Reverb stays on the task with the reason in its notes.
+- The reason sent is always `not_sold`. Reverb wants `reverb_sale`, which bills its selling fee, when a buyer met on Reverb
+  pays in person; the site cannot tell, so that is the owner's to sort out with Reverb.
+- It is off wherever `ReverbApi__SyncSales` or `ReverbApi__BackgroundChecks` is false, the dev site included.
 - `site_sale_at` on a transaction is set when the site records a website sale, never by the owner's edits.
 - A task the brief makes with a key that starts with `delist-` also counts as a removal: it is urgent, and a
   "Ship ..." task with the same order number does not block it.
